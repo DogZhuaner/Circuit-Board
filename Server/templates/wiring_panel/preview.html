@@ -1,7 +1,7 @@
 {% set rule_number = 'wire.id' if review_mode else '(index + 1)' %}
 <aside class="rule-summary" aria-label="规则预览">
     <h3>规则预览</h3>
-    <div class="rule-list">
+    <div class="rule-list"{% if review_mode %} tabindex="0" role="group" aria-label="接线规则列表"{% endif %}>
         {% if not review_mode or not review_rules %}
         <div v-if="!ruleBuilder.wires.length" class="rule-empty">{% if review_mode and review_rules is none %}缺少本场考试的规则记录{% else %}暂无规则{% endif %}</div>
         {% endif %}

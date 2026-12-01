@@ -1,0 +1,20 @@
+<div id="board" v-pre class="rule-panel model-panel" role="region" aria-label="三维接线端子板" tabindex="0">
+  <div id="stage">
+    <div class="model-tools">
+      <div class="btn-group btn-group-sm" aria-label="模型视图">
+        <button type="button" class="btn btn-light" data-view="angle">立体视图</button>
+        <button type="button" class="btn btn-light" data-view="plan">俯视图</button>
+      </div>
+      <span id="inspect-status" role="status" hidden>
+        <i aria-hidden="true"></i><span id="inspect-pair"></span>
+        <button type="button" class="btn-close" id="clear-trace" aria-label="取消导线高亮"></button>
+      </span>
+    </div>
+    <span class="pin" id="tag-a" hidden></span><span class="pin" id="tag-b" hidden></span>
+    <span id="mapping-note" class="small"></span>
+    <div id="status" role="status">
+      <span id="load-message">正在加载电路盘…</span>
+      <a href="?view=2d" class="link-success" hidden>打开二维端子板</a>
+    </div>
+  </div>
+</div>

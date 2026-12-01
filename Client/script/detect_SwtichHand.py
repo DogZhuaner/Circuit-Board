@@ -11,12 +11,7 @@ from typing import Optional, Callable
 from ultralytics import YOLO
 from global_config import Global_Config
 
-MV_IMPORT_DIR = Path(__file__).resolve().parents[1] / "tools" / "Python" / "MvImport"
-if str(MV_IMPORT_DIR) not in sys.path:
-    sys.path.insert(0, str(MV_IMPORT_DIR))
-
-from tools.Python.MvImport.MvCameraControl_class import *
-import numpy as np
+from script.hik_camera import open_camera, read_frame
 from script.calculate_score import evaluate_pairs
 from script.deal_StmResult import generate_by_name_json
 from script.serial_tools import STM32Tool, serialized_capture
@@ -58,13 +53,18 @@ class YoloDetector:
             conf_thres: float = CONF_THRESHOLD,
             roi: tuple = (x1_s, y1_s, x2_s, y2_s),
             on_update: Optional[Callable[[VisionStatus], None]] = None,
-            on_snapshot: Optional[Callable] = None
+            on_snapshot: Optional[Callable] = None,
+            camera_settings=None, matrix_tool=None
     ):
         self.model = YOLO(model_path)
-        self.conf_thres = conf_thres
+        self.conf_thres = float((camera_settings or {}).get("confidence", conf_thres))
         self.roi = roi
         self.on_update = on_update
         self.on_snapshot = on_snapshot
+        self.camera_settings = camera_settings or {}
+        self.matrix_tool = matrix_tool or STM32Tool()
+        self.camera_ready = threading.Event()
+        self.camera_error = None
 
         self._cap = None
         self._frame = None
@@ -131,7 +131,7 @@ class YoloDetector:
     @serialized_capture
     def _read_stm32_and_score(self):
         print("[INFO] 手掌拿开，开始读取 STM32 接线矩阵...")
-        tool = STM32Tool()
+        tool = self.matrix_tool
 
         try:
             connections = tool.query_and_parse()
@@ -189,6 +189,9 @@ class YoloDetector:
         # 采集线程
         self._t_cap = threading.Thread(target=self._capture_worker, daemon=True)
         self._t_cap.start()
+        if not self.camera_ready.wait(10) or self.camera_error:
+            self.stop_detection()
+            raise RuntimeError(self.camera_error or "等待相机就绪超时")
         # 检测线程
         self._t_loop = threading.Thread(target=self._detect_worker, daemon=True)
         self._t_loop.start()
@@ -214,81 +217,20 @@ class YoloDetector:
 
     # =============== 内部线程 ===============
     def _capture_worker(self):
-        """使用海康工业相机取帧"""
-        # 初始化 SDK
-        MvCamera.MV_CC_Initialize()
-
-        deviceList = MV_CC_DEVICE_INFO_LIST()
-        tlayerType = (MV_GIGE_DEVICE | MV_USB_DEVICE)
-        ret = MvCamera.MV_CC_EnumDevices(tlayerType, deviceList)
-        if ret != 0 or deviceList.nDeviceNum == 0:
-            print("[ERROR] 未检测到海康工业相机！")
+        try:
+            with open_camera(self.camera_settings) as camera:
+                while not self._stop.is_set():
+                    frame = read_frame(camera)
+                    if frame is not None:
+                        with self._frame_lock:
+                            self._frame = frame
+                        self.camera_ready.set()
+        except Exception as exc:
+            self.camera_error = str(exc)
+            print(f"[ERROR] {exc}")
+        finally:
             self._stop.set()
-            return
-
-        # 默认选择第 0 号设备
-        stDeviceList = cast(deviceList.pDeviceInfo[0], POINTER(MV_CC_DEVICE_INFO)).contents
-        cam = MvCamera()
-
-        ret = cam.MV_CC_CreateHandle(stDeviceList)
-        if ret != 0:
-            print("[ERROR] 创建相机句柄失败！")
-            self._stop.set()
-            return
-
-        ret = cam.MV_CC_OpenDevice(MV_ACCESS_Exclusive, 0)
-        if ret != 0:
-            print("[ERROR] 打开相机失败！")
-            self._stop.set()
-            return
-
-        # 设置为连续采集模式
-        cam.MV_CC_SetEnumValue("TriggerMode", MV_TRIGGER_MODE_OFF)
-        cam.MV_CC_StartGrabbing()
-
-        print("[INFO] 海康工业相机取流中... 按 stop_detection 停止")
-
-        stOutFrame = MV_FRAME_OUT()
-        memset(byref(stOutFrame), 0, sizeof(stOutFrame))
-
-        while not self._stop.is_set():
-            ret = cam.MV_CC_GetImageBuffer(stOutFrame, 1000)
-            if ret != 0 or stOutFrame.pBufAddr is None:
-                continue
-
-            # 图像转换
-            stConvertParam = MV_CC_PIXEL_CONVERT_PARAM_EX()
-            memset(byref(stConvertParam), 0, sizeof(stConvertParam))
-            stConvertParam.pSrcData = stOutFrame.pBufAddr
-            stConvertParam.nSrcDataLen = stOutFrame.stFrameInfo.nFrameLen
-            stConvertParam.enSrcPixelType = stOutFrame.stFrameInfo.enPixelType
-            stConvertParam.nWidth = stOutFrame.stFrameInfo.nWidth
-            stConvertParam.nHeight = stOutFrame.stFrameInfo.nHeight
-            stConvertParam.enDstPixelType = PixelType_Gvsp_RGB8_Packed
-
-            buf_size = stOutFrame.stFrameInfo.nWidth * stOutFrame.stFrameInfo.nHeight * 3
-            DstBuffer = (c_ubyte * buf_size)()
-            stConvertParam.pDstBuffer = DstBuffer
-            stConvertParam.nDstBufferSize = buf_size
-
-            ret = cam.MV_CC_ConvertPixelTypeEx(stConvertParam)
-            if ret == 0:
-                frame = np.frombuffer(DstBuffer, dtype=np.uint8).reshape(
-                    stOutFrame.stFrameInfo.nHeight, stOutFrame.stFrameInfo.nWidth, 3
-                )
-                frame = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
-
-                with self._frame_lock:
-                    self._frame = frame
-
-            cam.MV_CC_FreeImageBuffer(stOutFrame)
-
-        # 停止取流并释放资源
-        cam.MV_CC_StopGrabbing()
-        cam.MV_CC_CloseDevice()
-        cam.MV_CC_DestroyHandle()
-        MvCamera.MV_CC_Finalize()
-        print("[INFO] 海康相机线程退出")
+            self.camera_ready.set()
 
     def _detect_worker(self):
         while not self._stop.is_set():
@@ -425,7 +367,7 @@ class YoloDetector:
 _detector_singleton: Optional[YoloDetector] = None
 
 
-def start_hand_detection(blocking: bool = False, on_snapshot: Optional[Callable] = None):
+def start_hand_detection(blocking: bool = False, on_snapshot: Optional[Callable] = None, camera_settings=None, matrix_tool=None):
     """
     被 app-backup.py 的 DetectionManager 调用：
       detector = start_hand_detection(blocking=False)
@@ -433,8 +375,9 @@ def start_hand_detection(blocking: bool = False, on_snapshot: Optional[Callable]
     """
     global _detector_singleton
     if _detector_singleton is None:
-        _detector_singleton = YoloDetector(on_snapshot=on_snapshot)
-        _detector_singleton.start(blocking=False)
+        candidate = YoloDetector(on_snapshot=on_snapshot, camera_settings=camera_settings, matrix_tool=matrix_tool)
+        candidate.start(blocking=False)
+        _detector_singleton = candidate
     return _detector_singleton, _detector_singleton._t_loop
 
 

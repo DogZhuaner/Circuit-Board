@@ -1,26 +1,18 @@
+{% set grid_view = request.args.get('view') == '2d' %}
 <!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>接线回顾 · {{ name }}</title>
+  <title>{{ name }} · 接线回顾</title>
   <link rel="stylesheet" href="/static/css/bootstrap.min.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='review-3d/review.css') }}">
   <style>
-    body {background:#f3f7f6;color:#173631}
-    main {max-width:68rem;margin:auto;padding:2rem 1rem}
-    article {background:white;border:1px solid #cadbd4;border-radius:1rem;padding:clamp(1rem,3vw,2rem)}
+    main {max-width:68rem;margin:auto}
     {% include 'wiring_panel/panel.css' %}
     {% include 'wiring_panel/preview.css' %}
     {% include 'wiring_panel/wires.css' %}
-    #review-layout {height:1000px;grid-template-rows:auto minmax(0,1fr)}
-    .review-meta {align-self:center;margin:0}
     .review-sidebar {display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
     .review-sidebar .rule-summary {flex:1;min-height:0;height:auto}
-    .review-total {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;
-      padding:10px 14px;background:#fff;border:1px solid #dbe4ee;border-radius:14px}
-    .review-total output {font-weight:700;color:#176544;font-variant-numeric:tabular-nums}
-    @media (max-width:1100px) {
-      #review-layout {grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) 16rem}
-    }
     #wire-layer .rule-wire-group {pointer-events:none}
     #wire-layer .removed .rule-wire-path, #wire-layer .removed .rule-wire-underlay {stroke-dasharray:6 5}
     #wire-layer .current-wire {stroke-width:3}
@@ -29,10 +21,8 @@
     #board .rule-contact:disabled:not(.selected):hover {background:white}
     #wire-layer {position:absolute;inset:0;width:100%;height:100%;z-index:5;pointer-events:none}
     .controls {display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
-    input[type=range] {flex:1;min-width:8rem;accent-color:#187348}
-    .embedded {background:#f8fafc;color:#25334a}
-    .embedded main {padding:0}
-    .embedded article {padding:.75rem;border-color:#dbe3ee}
+    input[type=range] {flex:1;min-width:8rem}
+    .embedded article {background:white;border:1px solid var(--review-border);border-radius:1rem;padding:.75rem}
   </style>
 <script src="/static/js/session-navigation.js" defer></script>
 </head>
@@ -41,21 +31,25 @@
     <a href="{{ scores_url }}" class="link-success">← 返回成绩可视化</a>
   {% endif %}
   {% if scores_url or archive_url %}
-    <h1 class="h3 my-3">{{ name }} · 接线回顾</h1>
+    <h1><span class="review-exam-name">{{ name }}</span> <span class="review-title-context">接线回顾</span></h1>
   {% endif %}
   <article>
     <div id="review-layout" class="rule-builder-layout">
-      <p v-pre class="review-meta">
-        {% if archive_url %}
-        <span class="badge text-bg-secondary">模拟记录</span>　<a href="{{ archive_url }}" download>下载接线 JSON</a>
-        {% else %}
-        学号 {{ record.metadata.student_no }}　考试编号 {{ record.metadata.test_id }}{% if record.metadata.simulated is sameas true %}　<span class="badge text-bg-secondary">模拟记录</span>{% endif %}
+      <div v-pre class="review-meta">
+        {% if not archive_url %}
+        <dl class="review-identifiers">
+          <div><dt>学号</dt><dd>{{ record.metadata.student_no }}</dd></div>
+          <div><dt>考试编号</dt><dd>{{ record.metadata.test_id }}</dd></div>
+        </dl>
         {% endif %}
-      </p>
+        {% if archive_url or record.metadata.simulated is sameas true %}<span class="review-record-type">模拟记录</span>{% endif %}
+        {% if archive_url %}<a href="{{ archive_url }}" download>下载接线 JSON</a>{% endif %}
+      </div>
       <div class="review-total">
         <label for="rule-total">总得分</label>
         <output id="rule-total" v-text="ruleScoreText"></output>
       </div>
+      {% if grid_view %}
       <div id="board" class="rule-panel" role="region" aria-label="接线规则端子板" tabindex="0">
         <div class="rule-canvas-frame"><div class="rule-canvas-content"><div class="rule-canvas-inner" id="surface">
           <svg id="wire-layer" aria-hidden="true">
@@ -76,11 +70,14 @@
           {% with review_mode=true %}{% include 'wiring_panel/contacts.html' %}{% endwith %}
         </div></div></div>
       </div>
+      {% else %}
+        {% include 'wiring_panel/model.html' %}
+      {% endif %}
       <div class="review-sidebar">
         {% with review_mode=true %}{% include 'wiring_panel/preview.html' %}{% endwith %}
       </div>
     </div>
-    <p class="small text-secondary mt-2 mb-0">{% if review_rules is none %}缺少本场考试的规则记录，灰线表示无法判定正误。{% else %}绿色实线表示正确接线，红色实线表示错误接线。{% endif %}本步撤销的连线用同色虚线显示。</p>
+    <p class="small text-secondary mt-2 mb-0">{% if review_rules is none %}缺少本场考试的规则记录，灰线表示无法判定正误。{% else %}绿色实线表示正确接线，红色实线表示错误接线。{% endif %}{% if grid_view %}本步撤销的连线用同色虚线显示。{% else %}点击导线，可用同色虚线查看槽内走向。{% endif %}</p>
     <p class="my-3" id="description" aria-live="polite"></p>
     <div class="controls">
       <button id="play" class="btn btn-success">播放</button>
@@ -97,6 +94,6 @@
 <script type="application/json" id="review-rules">{{ review_rules|tojson }}</script>
 <script src="{{ url_for('static', filename='js/vue.global.js') }}"></script>
 <script src="/teacher/static/js/rule-wire-layout.js"></script>
-<script>{% include 'wiring_panel/regions.js' %}</script>
+{% if grid_view %}<script>{% include 'wiring_panel/regions.js' %}</script>{% endif %}
 <script src="{{ url_for('static', filename='js/wiring-review.js') }}"></script>
 </body></html>

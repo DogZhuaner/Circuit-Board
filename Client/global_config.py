@@ -1,7 +1,8 @@
+import os
 from pathlib import Path
 
 class Global_Config:
-    ProjectRoot = Path(__file__).resolve().parent
+    ProjectRoot = Path(os.environ.get("CIRCUIT_CLIENT_HOME") or Path(__file__).resolve().parent).resolve()
     #image
     selectSwitchArea = str(ProjectRoot/'image'/'fullscreen.jpg')
     live_capture_path = str(ProjectRoot/'image'/'live_capture.png')

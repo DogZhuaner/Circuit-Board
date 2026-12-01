@@ -1,6 +1,8 @@
 import json
 import multiprocessing
 import secrets
+import time
+import re
 from collections import Counter
 from pathlib import Path
 from datetime import datetime
@@ -9,6 +11,7 @@ from urllib.parse import urlencode
 from urllib import request as urllib_request, error as urllib_error
 
 from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for
+from itsdangerous import URLSafeSerializer
 from flask_cors import CORS
 from werkzeug.middleware.dispatcher import DispatcherMiddleware
 from werkzeug.serving import run_simple
@@ -20,6 +23,7 @@ from exam_access import ExamEntryError, exam_ticket, exam_rule_ticket, check_ins
 from teacher_webui.app import app as teacher_app
 from student_webui.app import app as student_app
 from tools.config import (
+    EXAM_SCORE_KEY,
     LOCAL_CLIENT_BASE,
     FACE_LIBRARY_DIR,
     FACE_MATCH_THRESHOLD,
@@ -472,6 +476,19 @@ def health():
         return jsonify({"success": False, "message": str(exc)}), 500
     finally:
         connector.close()
+
+
+@app.post("/api/exam/clock")
+def exam_clock():
+    payload = request.get_json(silent=True)
+    nonce = payload.get("nonce") if isinstance(payload, dict) else None
+    if not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{48}", nonce):
+        return jsonify(success=False, message="校时请求无效"), 400
+    if not EXAM_SCORE_KEY:
+        return jsonify(success=False, message="业务服务器尚未配置考试签名密钥"), 503
+    sample = {"nonce": nonce, "unix_ms": time.time_ns() // 1_000_000}
+    proof = URLSafeSerializer(EXAM_SCORE_KEY, salt="gateway-clock-v1").dumps(sample)
+    return jsonify(success=True, proof=proof), 200, {"Cache-Control": "no-store"}
 
 
 @app.route("/api/auth/health", methods=["GET"])

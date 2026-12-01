@@ -9,17 +9,18 @@ import uuid
 from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Any, Dict, Optional
 from urllib.parse import urljoin
 
 import requests
-from itsdangerous import BadData, URLSafeSerializer, URLSafeTimedSerializer
+from itsdangerous import BadData, URLSafeSerializer
 from flask import Flask, jsonify, request, Response
 from flask_cors import CORS
 from requests.adapters import HTTPAdapter, Retry
 
 from global_config import Global_Config
+from script.exam_clock import ExamClock
 from script.serial_tools import STM32Tool, serialized_capture
 from script.wiring_recorder import WiringRecorder
 from script.exam_exit import ExamExitQueue
@@ -27,7 +28,7 @@ from script.exam_exit import ExamExitQueue
 
 app = Flask(__name__)
 
-CONFIG_PATH = Path(os.getenv("LOCAL_GATEWAY_CONFIG", Path(__file__).with_name("local_gateway_config.json")))
+CONFIG_PATH = Path(os.getenv("LOCAL_GATEWAY_CONFIG", Global_Config.ProjectRoot / "local_gateway_config.json"))
 
 
 def load_local_config() -> Dict[str, Any]:
@@ -86,7 +87,7 @@ configured_rule_path = Path(
 LOCAL_RULE_PATH = (
     configured_rule_path
     if configured_rule_path.is_absolute()
-    else Path(__file__).resolve().parent / configured_rule_path
+    else Global_Config.ProjectRoot / configured_rule_path
 )
 
 http = requests.Session()
@@ -121,6 +122,35 @@ active_recording_id: Optional[str] = None
 recording_error: Optional[str] = None
 
 
+# Apply desktop changes between recording sessions; explicit environment overrides still win.
+_settings_stamp = None
+
+
+@app.before_request
+def refresh_device_settings():
+    global _settings_stamp, SERVER_BASE, STM_PORT, STM_BAUD
+    try:
+        stamp = CONFIG_PATH.stat().st_mtime_ns
+    except OSError:
+        return
+    if stamp == _settings_stamp:
+        return
+    with lifecycle_lock:
+        if active_recording_id or stamp == _settings_stamp:
+            return
+        try:
+            settings = json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
+            baud = int(os.getenv("STM_BAUD") or settings.get("stm_baud", STM_BAUD))
+            base = str(os.getenv("SERVER_BASE") or settings.get("server_base") or SERVER_BASE).rstrip("/")
+        except (OSError, ValueError, TypeError):
+            return
+        if SERVER_BASE != base:
+            SERVER_BASE = runtime_context["server_base"] = base
+        STM_PORT = os.getenv("STM_PORT") or settings.get("stm_port") or STM_PORT
+        STM_BAUD = baud
+        _settings_stamp = stamp
+
+
 def get_recording_store() -> WiringRecorder:
     global recording_store
     with recording_store_lock:
@@ -128,7 +158,7 @@ def get_recording_store() -> WiringRecorder:
             path = Path(config_value("recordings_db", "data/recordings/wiring_history.sqlite3",
                                      "WIRING_RECORDINGS_DB"))
             if not path.is_absolute():
-                path = Path(__file__).resolve().parent / path
+                path = Global_Config.ProjectRoot / path
             recording_store = WiringRecorder(path, recover=True)
         return recording_store
 
@@ -537,7 +567,7 @@ def current_server_base() -> str:
 
 
 def relative_to_project(path: Path) -> str:
-    project_root = Path(__file__).resolve().parent
+    project_root = Global_Config.ProjectRoot
     try:
         return str(path.resolve().relative_to(project_root))
     except ValueError:
@@ -876,7 +906,7 @@ def recognize_face_not_supported():
 def exam_score_key():
     key = config_value("exam_score_key", "", "EXAM_SCORE_KEY")
     if not key:
-        key_file = Path(__file__).with_name("exam-score.key")
+        key_file = Global_Config.ProjectRoot / "exam-score.key"
         if key_file.is_file():
             key = key_file.read_text(encoding="utf-8").strip()
     return key
@@ -914,12 +944,13 @@ def local_rule_selection():
     return {}
 
 
-def unpack_exam_rule(payload):
-    key = exam_score_key()
-    if not key:
-        raise ValueError("本机网关尚未配置考试成绩签名密钥")
+def synchronize_exam_clock():
+    return ExamClock.synchronize(SERVER_BASE, exam_score_key())
+
+
+def unpack_exam_rule(payload, clock):
     try:
-        bundle = URLSafeTimedSerializer(key, salt="wiring-exam-rule-v1").loads(
+        bundle = clock.serializer("wiring-exam-rule-v1").loads(
             payload.get("rule_ticket") or "", max_age=180)
     except BadData:
         raise ValueError("考试规则凭据无效或已过期，请重新选择考试") from None
@@ -942,7 +973,8 @@ def matches_exam(bundle):
 @serialized_lifecycle
 def prepare_exam_rule():
     try:
-        bundle = unpack_exam_rule(request.get_json(silent=True) or {})
+        clock = synchronize_exam_clock()
+        bundle = unpack_exam_rule(request.get_json(silent=True) or {}, clock)
         if not bundle.get("challenge"):
             raise ValueError("请从选考页下载规则")
         if not matches_exam(bundle):
@@ -951,7 +983,7 @@ def prepare_exam_rule():
             install_local_rule(bundle["rules"], exam_selection(bundle))
             if not matches_exam(bundle):
                 raise ValueError("本机规则文件校验失败，请重新下载")
-        receipt = URLSafeTimedSerializer(exam_score_key(), salt="wiring-rule-installed-v1").dumps(
+        receipt = clock.serializer("wiring-rule-installed-v1").dumps(
             {k: bundle[k] for k in ("exam", "student", "challenge")})
         return jsonify(success=True, receipt=receipt, supports_exit_submission=True)
     except (OSError, ValueError) as error:
@@ -996,7 +1028,7 @@ def start_yolo():
 
     if request.path == "/api/exam/start":
         try:
-            bundle = unpack_exam_rule(payload)
+            bundle = unpack_exam_rule(payload, synchronize_exam_clock())
             exit_token = payload.get("exit_token")
             if not isinstance(exit_token, str) or not re.fullmatch(r"[0-9a-f]{32}", exit_token) or not bundle.get("close_submission"):
                 raise ValueError("请刷新考试页面，以启用关闭时自动交卷")
@@ -1070,6 +1102,7 @@ def start_yolo():
             get_exit_queue().arm(exit_token, session_id, started_recording_id, SERVER_BASE + close["path"], close["ticket"])
             exit_armed = True
         detector, detection_thread = module.start_hand_detection(
+            camera_settings=load_local_config().get("camera", {}), matrix_tool=matrix_tool,
             on_snapshot=lambda named, score: record_capture(started_recording_id, named, score))
         detection_started_at = iso_now()
         with state_lock:
@@ -1390,6 +1423,51 @@ def report_exam_result():
             "report": report_result,
         }
     ), 200 if report_result["success"] else 502
+
+
+@app.post("/api/diagnostics/serial/<action>")
+@serialized_lifecycle
+@serialized_capture
+def serial_diagnostic(action):
+    if request.remote_addr != "127.0.0.1" or request.headers.get("Origin") or request.host.split(":")[0] != "127.0.0.1":
+        return jsonify(message="串口测试仅供本机网关窗口使用"), 403
+    if active_session_id or active_recording_id:
+        return jsonify(message="接线检测正在进行，请结束后再测试串口"), 409
+    payload = request.get_json()
+    if not isinstance(payload, dict):
+        return jsonify(message="串口参数无效"), 400
+    port, baud = payload.get("port"), payload.get("baudrate")
+    if not isinstance(port, str) or not re.fullmatch(r"COM[1-9][0-9]*", port) or type(baud) is not int or baud <= 0:
+        return jsonify(message="请选择有效的 COM 端口和正整数波特率"), 400
+    tool = stm_tool(port=port, baudrate=baud)
+    try:
+        if action in ("start", "stop"):
+            ok = tool.start_detection_mode() if action == "start" else tool.stop_detection_mode()
+            if not ok:
+                return jsonify(message="未收到设备确认，请检查端口、波特率和接线"), 502
+            return jsonify(message="设备已开启检测" if action == "start" else "设备已关闭检测")
+        if action != "read":
+            return jsonify(message="未知串口操作"), 404
+        pairs = tool.query_and_parse()
+        if tool.last_query_status != "ok":
+            return jsonify(message="返回帧长度错误" if tool.last_query_status == "bad_length" else "设备未返回数据"), 502
+        result = dict(message=f"读取成功，共 {len(pairs)} 对接线", pairs=pairs)
+        from script.deal_StmResult import generate_by_name_json
+        from script.calculate_score import evaluate_pairs
+        try:
+            with TemporaryDirectory() as directory:
+                path = Path(directory) / "result.json"
+                names = generate_by_name_json(pairs, Global_Config.label_csv, path, print_console=False)
+                result["names"] = names["pairs"]
+                rule = Global_Config.rule_path / "长动.json"
+                result["test_score"] = evaluate_pairs(path, rule, print_console=False)["total_score"]
+        except (OSError, ValueError, KeyError) as exc:
+            result["detail"] = f"端子映射或测试评分未完成：{exc}"
+        return jsonify(result)
+    except Exception as exc:
+        return jsonify(message=f"串口操作失败：{exc}"), 502
+    finally:
+        tool.close_serial_connection()
 
 
 @app.route("/api/stm/start", methods=["POST"])
