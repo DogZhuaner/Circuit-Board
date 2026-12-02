@@ -1,0 +1,8 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ student or '回顾练习' }}</title><style>
+*{box-sizing:border-box}body{margin:0;background:#edf3f5;color:#1d3542;font:16px/1.55 'Microsoft YaHei UI',sans-serif}main{max-width:880px;margin:auto;padding:40px 24px}h1{font-size:30px;margin:12px 0 24px}ul{list-style:none;padding:0;background:white;border-radius:12px;overflow:hidden}li+li{border-top:1px solid #dae5e6}li a{display:flex;align-items:center;gap:16px;padding:17px 22px;text-decoration:none;color:inherit}li a:hover,li a:focus{background:#e0efed}small{display:block;color:#526770}span{margin-left:auto;color:#126c66}a{color:#126c66}
+</style></head><body><main>
+{% if student %}<a href="{{url_for('students')}}">← 所有学生</a><h1>{{student}}的练习</h1><ul>
+{% for r in rows %}<li><a href="{{url_for('play',recording_id=r.id)}}"><div><strong>{{r.title}}</strong><small>{{r.time}} · {{r.last_seq}} 次接线变化{% if r.status=='interrupted' %} · 已中断{% endif %}</small></div><span>3D 回顾 →</span></a></li>{% endfor %}</ul>
+{% else %}<h1>回顾练习</h1><ul>{% for g in groups %}<li><a href="{{url_for('history',key=g.key)}}"><div><strong>{{g.name}}</strong><small>学号 {{g.number or '未登记'}}</small></div><span>{{g.count}} 次练习 →</span></a></li>{% else %}<li style="padding:22px">本机还没有已结束的练习记录。</li>{% endfor %}</ul>{% endif %}
+</main></body></html>

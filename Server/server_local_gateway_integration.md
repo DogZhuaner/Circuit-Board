@@ -124,17 +124,17 @@ GET /api/auth/user-info?user_no=...
 | GET | `/teacher/api/registration_requests` | 当前教师工号 | `success`, `requests:[{user_id,user_name,user_type,user_type_text,user_approve}]`, `total` |
 | POST | `/teacher/api/approve_registration` | JSON: `user_id` | `success`, `message`；会写 `users` 和 `student/teacher`，删除 `register` |
 | POST | `/teacher/api/reject_registration` | JSON: `user_id`, `reason` | `success`, `message` |
-| GET | `/teacher/api/students` | Query: `sort_by=sno|name|class` | `students`, `total`，来源 `students.json` |
+| GET | `/teacher/api/students` | Query: `sort_by` 支持 `sno`、`student_id`、`name`、`user_id` | `students`, `total`，从数据库读取 |
 | POST | `/teacher/api/student` | JSON: `sno`, `name`, `class_name` | `success`, `message` |
 | PUT | `/teacher/api/student/<id>` | JSON: `sno`, `name`, `class_name` | `success`, `message` |
 | DELETE | `/teacher/api/student/<id>` | path id | `success`, `message` |
 | POST | `/teacher/api/create_exam` | JSON: `test_name`, `exam_content`, `rule_filename`, `class_ids` (int[]), `publish_time`, `deadline_time` | `success`, `exam_id` |
 | GET | `/teacher/api/get_exams` | 当前教师工号 | `success`, `exams:[{id,test_name,test_type,duration_minutes,publish_time,deadline_time,create_time,update_time,teacher_info}]`, `total`, `teacher_info` |
-| GET | `/teacher/api/student_score/<sno>` | path `sno` | `sno`, `score`，内存演示数据 |
-| GET | `/teacher/api/get_score_summary` | 无 | `success`, `summary:{average,highest,lowest,total}`，演示数据 |
-| GET | `/teacher/api/get_students_scores` | 无 | `success`, `students:[{id,sno,name,exam_time,duration,score,weak_points}]`，演示数据 |
-| GET | `/teacher/api/get_score_distribution` | 无 | `success`, `distribution:[{range,count}]`，固定数据 |
-| GET | `/teacher/api/get_weak_knowledge_points` | 无 | `success`, `weak_points:[{point,errorRate}]`，固定数据 |
+| GET | `/teacher/api/student_score/<sno>` | path `sno` | `sno`, `score`, `test_name`，来自该学生最新一条考试成绩 |
+| GET | `/teacher/api/get_score_summary` | 无 | `success`, `summary:{average,highest,lowest,total}`，由 `exam_result` 汇总 |
+| GET | `/teacher/api/get_students_scores` | 无 | `success`, `students:[{id,sno,student_id,name,subject,test_name,exam_time,score,weak_points}]`, `total`，从数据库读取 |
+| GET | `/teacher/api/get_score_distribution` | 无 | `success`, `distribution:[{range,count}]`，按考试成绩分段统计 |
+| GET | `/teacher/api/get_weak_knowledge_points` | 无 | `success`, `points:[{point,errorRate,count}]`，从考试知识点记录汇总 |
 
 ## 5. 规则 / 接线评分相关接口
 
@@ -297,7 +297,7 @@ faces/
   - `POST /student/api/stm32_result`
 - 服务端没有看到“提交本次接线成绩并写入 `exam_result`”的正式接口。
 - 学生端 `/student/api/student/score` 只查询 `exam_result`。
-- 教师端成绩看板大量使用内存演示数据或固定数据。
+- 教师端成绩看板从 `exam_result` 读取考试成绩和易错知识点。
 
 当前与接线状态相关的全局变量在 `global_config.py`：
 

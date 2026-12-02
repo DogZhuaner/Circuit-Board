@@ -400,6 +400,7 @@ class Console(W.QWidget):
         self.start=button('启动服务',lambda:self.control('--start'),True)
         self.stop=button('停止服务',lambda:self.control('--stop'))
         service.addLayout(row(button('打开学生端',self.open_student,True),self.start,self.stop,None,button('打开日志',lambda:os.startfile(str(Path(os.environ['ProgramData'])/'CircuitBoardGateway'/'logs')))))
+        service.addLayout(row(button('回顾练习', lambda: self.open_student('--practice-review')), None))
         summary=card(dash,'当前配置')
         self.summary=label('');summary.addWidget(self.summary)
         dash.addStretch()
@@ -476,9 +477,11 @@ class Console(W.QWidget):
         self.status.setText(name);self.start.setEnabled(state==1);self.stop.setEnabled(state==4)
         self.next_status=time.monotonic()+2
 
-    def open_student(self):
+    def open_student(self, mode='--fullscreen'):
         try:
-            subprocess.Popen([str(ROOT / 'CircuitBoardStudent.exe'), '--fullscreen'], cwd=ROOT)
+            review = mode == '--practice-review'
+            executable = 'CircuitBoardReview.exe' if review else 'CircuitBoardStudent.exe'
+            subprocess.Popen([str(ROOT / executable), '--practice-review' if review else '--fullscreen'], cwd=ROOT)
         except OSError as exc:
             W.QMessageBox.warning(self, '无法打开学生端', str(exc))
 

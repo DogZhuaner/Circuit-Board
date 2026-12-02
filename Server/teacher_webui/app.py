@@ -1,11 +1,9 @@
 from jinja2 import ChoiceLoader, FileSystemLoader, PrefixLoader
-from flask import Flask, render_template, request, redirect, jsonify, send_from_directory, session
+from flask import Flask, render_template, request, redirect, jsonify, session, g
 import os
 from flask_socketio import SocketIO, emit
 import json
 import sys
-import threading
-import time
 from datetime import datetime
 
 current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -13,7 +11,7 @@ parent_dir = os.path.dirname(current_dir)
 sys.path.insert(0, parent_dir)
 
 # 导入数据库连接器
-from tools.config import DB_CONFIG, RULE_SERVER_CONFIG, TEACHER_WEB_CONFIG, STUDENT_WEB_CONFIG, portal_login_url
+from tools.config import RULE_SERVER_CONFIG, TEACHER_WEB_CONFIG, STUDENT_WEB_CONFIG, portal_login_url
 from contextlib import closing
 from mysql.connector import Error, IntegrityError
 from db import MySQLConnector as RosterDatabase
@@ -22,60 +20,19 @@ from practice_rules import default_rule, set_default_rule
 from teacher_webui.teaching import FormError, read_ended_exam_scores, set_student_class, teaching_routes
 from teacher_webui.vision_panel import bp as vision_panel
 
-try:
-    from tools.connector import MySQLConnector
+from tools.connector import MySQLConnector
+from werkzeug.local import LocalProxy
 
-    DB_AVAILABLE = True
-    print("数据库连接模块加载成功")
-except ImportError as e:
-    print(f"数据库连接模块加载失败：{e}")
-    DB_AVAILABLE = False
 
-# 创建数据库连接实例
-db_connector = None
-try:
-    if DB_AVAILABLE:
-        db_connector = MySQLConnector(config=DB_CONFIG)
-        print("数据库连接初始化成功")
-except Exception as e:
-    print(f"数据库连接初始化失败：{e}")
-    db_connector = None
+def request_database():
+    if 'teaching_db' not in g:
+        g.teaching_db = MySQLConnector()
+    return g.teaching_db
 
-detect_module = None
-rag_module = None
+
+db_connector = LocalProxy(request_database)
+
 config_module = None
-question_generator = None
-score_visualizer = None
-
-
-def get_detect_module():
-    global detect_module
-    if detect_module is None:
-        try:
-            from scripts.detect import start_hand_detection, stop_hand_detection
-            detect_module = {
-                'start_hand_detection': start_hand_detection,
-                'stop_hand_detection': stop_hand_detection
-            }
-        except ImportError:
-            print("警告: 无法导入detect模块，将使用模拟模式")
-            detect_module = {
-                'start_hand_detection': lambda: print("模拟: 开始手势检测"),
-                'stop_hand_detection': lambda: print("模拟: 停止手势检测")
-            }
-    return detect_module
-
-
-def get_rag_module():
-    global rag_module
-    if rag_module is None:
-        try:
-            from scripts.RAG_ui import answer_with_ollama
-            rag_module = answer_with_ollama
-        except ImportError:
-            print("警告: 无法导入RAG_ui模块，将使用模拟AI回答")
-            rag_module = lambda question: f"模拟AI回答: {question} (请检查Ollama服务是否运行)"
-    return rag_module
 
 
 def get_config_module():
@@ -124,6 +81,15 @@ def get_config_module():
 
 
 app = Flask(__name__)
+
+
+@app.teardown_appcontext
+def close_request_database(error):
+    db = g.pop('teaching_db', None)
+    if db is not None:
+        db.close()
+
+
 app.register_blueprint(vision_panel)
 app.jinja_loader = ChoiceLoader([
     app.jinja_loader,
@@ -136,45 +102,6 @@ socketio = SocketIO(app, cors_allowed_origins="*", async_mode='eventlet')
 current_score = 0
 student_scores = {}
 connected_students = {}
-
-
-# 添加一些模拟成绩数据用于演示
-def init_demo_data():
-    """初始化演示数据"""
-    global student_scores
-    if not student_scores:  # 只在第一次调用时初始化
-        demo_scores = {
-            'S001': 85,
-            'S002': 92,
-            'S003': 78,
-            'S004': 88,
-            'S005': 95,
-            'S006': 82,
-            'S007': 76,
-            'S008': 90,
-            'S009': 87,
-            'S010': 83
-        }
-        student_scores.update(demo_scores)
-        print(f"已初始化 {len(student_scores)} 个学生的演示成绩数据")
-
-
-STUDENTS_FILE = 'students.json'
-
-
-def load_students():
-    """从文件加载学生数据"""
-    try:
-        with open(STUDENTS_FILE, 'r') as file:
-            return json.load(file)
-    except FileNotFoundError:
-        return []
-
-
-def save_students(students):
-    """将学生数据保存到文件"""
-    with open(STUDENTS_FILE, 'w') as file:
-        json.dump(students, file)
 
 
 def normalize_rule_filename(filename):
@@ -649,7 +576,7 @@ def get_registration_requests():
             }), 400
 
         # 检查数据库连接
-        if not DB_AVAILABLE or db_connector is None:
+        if not db_connector:
             return jsonify({
                 'success': False,
                 'message': '数据库连接不可用'
@@ -698,7 +625,7 @@ def approve_registration():
             }), 400
 
         # 检查数据库连接
-        if not DB_AVAILABLE or db_connector is None:
+        if not db_connector:
             return jsonify({
                 'success': False,
                 'message': '数据库连接不可用'
@@ -805,7 +732,7 @@ def reject_registration():
             }), 400
 
         # 检查数据库连接
-        if not DB_AVAILABLE or db_connector is None:
+        if not db_connector:
             return jsonify({
                 'success': False,
                 'message': '数据库连接不可用'
@@ -1103,7 +1030,7 @@ def get_exams():
     if not teacher_id:
         return jsonify(success=False, message='请先登录教师账号'), 401
     try:
-        if not DB_AVAILABLE or db_connector is None:
+        if not db_connector:
             return jsonify({'success': False, 'message': 'Database connection unavailable'}), 500
 
         teacher_info = None

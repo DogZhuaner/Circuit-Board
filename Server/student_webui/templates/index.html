@@ -2240,23 +2240,6 @@
                         });
                 },
 
-                // 获取当前实时分数
-                getCurrentScore() {
-                    const query = this.examSessionId ? `?session_id=${encodeURIComponent(this.examSessionId)}` : '';
-                    fetch(`${LOCAL_CLIENT_BASE}/api/get_current_score${query}`)
-                        .then((response) => response.json())
-                        .then((data) => {
-                            if (data.success) {
-                                this.currentScore = data.score;
-                            } else {
-                                console.error('获取当前分数失败:', data.message);
-                            }
-                        })
-                        .catch((error) => {
-                            console.error('获取当前分数失败:', error);
-                        });
-                },
-                
                 // 获取完整的接线情况数据
                 getWiringStatus() {
                     const query = this.examSessionId ? `?session_id=${encodeURIComponent(this.examSessionId)}` : '';

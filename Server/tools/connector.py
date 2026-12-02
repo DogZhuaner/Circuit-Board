@@ -1,60 +1,42 @@
-# connector.py
-
 import mysql.connector
 from mysql.connector import Error
-from tools.config import DB_CONFIG
+
+from tools.config import database_config
+
 
 class MySQLConnector:
-    def __init__(self, config=DB_CONFIG):
-        self.config = config
+    def __init__(self, config=None):
+        self.config = database_config() if config is None else config
         self.connection = None
+        self.last_error = None
 
     def connect(self):
-        try:
-            # This connector commits individual operations. Fresh reads must reflect withdrawn exam scores.
+        if self.connection is None or not self.connection.is_connected():
             self.connection = mysql.connector.connect(**{**self.config, "autocommit": True})
-            if self.connection.is_connected():
-                print("✅ 数据库连接成功")
-        except Error as e:
-            print(f"❌ 数据库连接失败：{e}")
 
     def query(self, sql, params=None):
-        """
-        执行 SELECT 查询
-        """
+        self.last_error = None
         try:
-            if self.connection is None or not self.connection.is_connected():
-                self.connect()
-            cursor = self.connection.cursor()
-            cursor.execute(sql, params or ())
-            results = cursor.fetchall()
-            return results
-        except Error as e:
-            print(f"❌ 查询出错：{e}")
+            self.connect()
+            with self.connection.cursor() as cursor:
+                cursor.execute(sql, params or ())
+                return cursor.fetchall()
+        except Error as exc:
+            self.last_error = exc
             return []
-        finally:
-            cursor.close()
 
     def execute(self, sql, params=None):
-        """
-        执行 INSERT、UPDATE、DELETE 操作
-        返回 True 表示成功，False 表示失败
-        """
+        self.last_error = None
         try:
-            if self.connection is None or not self.connection.is_connected():
-                self.connect()
-            cursor = self.connection.cursor()
-            cursor.execute(sql, params or ())
-            self.connection.commit()
-            print("✅ SQL 执行成功")
+            self.connect()
+            with self.connection.cursor() as cursor:
+                cursor.execute(sql, params or ())
             return True
-        except Error as e:
-            print(f"❌ SQL 执行失败：{e}")
+        except Error as exc:
+            self.last_error = exc
             return False
-        finally:
-            cursor.close()
 
     def close(self):
-        if self.connection and self.connection.is_connected():
+        if self.connection is not None:
             self.connection.close()
-            print("🔌 数据库连接已关闭")
+            self.connection = None

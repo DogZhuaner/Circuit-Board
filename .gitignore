@@ -15,6 +15,7 @@ Server/certs/
 *.pem
 # 运行配置（含数据库口令等），请改用 config.env.example
 Server/config.env
+Server/config.env.db-host
 config.env
 
 # ===== 模型权重（体积大，单独分发）=====
@@ -49,6 +50,9 @@ Thumbs.db
 *.swp
 
 # 本地接线过程数据库与导出记录
+/database/backups/
+/database/*.sqlite3
+/database/*.sqlite3-*
 Client/data/recordings/
 
 Server/data/recordings/

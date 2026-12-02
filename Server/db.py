@@ -1,14 +1,14 @@
 import mysql.connector
 from mysql.connector import Error
 
-from tools.config import DB_CONFIG
+from tools.config import database_config
 
 
 class MySQLConnector:
     """服务器端数据库连接器。"""
 
     def __init__(self, config=None):
-        self.config = config or DB_CONFIG
+        self.config = database_config() if config is None else config
         self.connection = None
 
     def connect(self):

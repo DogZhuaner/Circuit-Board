@@ -177,22 +177,6 @@ def image_content(file):
     return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode("ascii")
 
 
-def analysis_pages(result, *, physical_pairs):
-    candidates = result.get("solutions", [result])
-    if not isinstance(candidates, list) or not candidates:
-        raise ValueError("缺少接线方案")
-    panels = []
-    seen = set()
-    for candidate in candidates:
-        doc = from_physical_pairs(candidate) if physical_pairs else candidate
-        panel = diagram(doc)
-        signature = tuple(sorted(tuple(sorted((w["from"], w["to"]))) for w in panel["wires"]))
-        if signature not in seen:
-            seen.add(signature)
-            panels.append(panel)
-    return {"netlist": panels[0]["netlist"], "panel": panels[0], "panels": panels}
-
-
 def resolve_endpoint(ref, devices):
     """Apply panel conventions only within the original device family."""
     import re

@@ -29,7 +29,8 @@ def normalize_pairs(pairs: Any) -> List[List[str]]:
 
 
 class WiringRecorder:
-    def __init__(self, path: Path, recover: bool = False):
+    def __init__(self, path: Path, recover: bool = False, practice_root=None):
+        self.practice_root = practice_root
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -137,6 +138,14 @@ class WiringRecorder:
             db.execute("UPDATE recordings SET status=?, ended_at=? WHERE id=? AND status='recording'",
                        (status, utc_now(), recording_id))
             self.clocks.pop(recording_id, None)
+
+        if self.practice_root:
+            from script.practice_review import archive_finished
+            try:
+                archive_finished(self, recording_id)
+            except OSError:
+                import logging
+                logging.exception("练习回顾文件写入失败，打开回顾时将重试")
 
     def list_recordings(self, limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
         with self.connection() as db:

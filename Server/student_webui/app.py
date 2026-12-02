@@ -7,9 +7,6 @@ from flask import abort, Flask, render_template, jsonify, redirect, request, ses
 from flask_socketio import SocketIO
 
 # 添加项目根目录到Python路径
-current_dir = os.path.dirname(os.path.abspath(__file__))
-parent_dir = os.path.dirname(current_dir)
-# 添加项目根目录到Python路径
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../')))
 # 添加script目录到Python路径（服务器部署时可不存在）
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../script')))
@@ -20,12 +17,6 @@ from exam_results import exam_result, verified_receipt
 from exam_access import ExamEntryError, exam_ticket, exam_rule_ticket, require_open_exam
 from global_config import Global_Config
 from practice_rules import default_rule
-try:
-    from script.detect_SwtichHand import start_hand_detection, stop_hand_detection
-except Exception:
-    start_hand_detection = None
-    stop_hand_detection = None
-
 # 添加tools目录到Python路径
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../tools')))
 from student_webui.model_service import models, public_settings, read_settings
@@ -33,13 +24,10 @@ from tools.connector import MySQLConnector
 from tools.config import (
     portal_login_url,
     LOCAL_CLIENT_BASE as CONFIG_LOCAL_CLIENT_BASE,
-    RULE_SERVER_CONFIG,
     STUDENT_WEB_CONFIG,
 )
 
 # 导入项目模块 - 使用延迟导入提高启动速度
-detect_module = None
-config_module = None
 question_generator = None
 score_visualizer = None
 
@@ -66,39 +54,6 @@ def reset_contact_status():
     shutil.copy(default_csv, Global_Config.result_csv_path)
     shutil.copy(default_csv, csv_path)
     print("接线状态已重置，请重新开始接线。")
-
-
-def get_config_module():
-    global config_module
-    if config_module is None:
-        try:
-            from global_config import Login_Session, Global_Config, reset_session_score, get_global_score
-            config_module = {
-                'Login_Session': Login_Session,
-                'Global_Config': Global_Config,
-                'reset_session_score': reset_session_score,
-                'get_global_score': get_global_score
-            }
-        except ImportError:
-            print("警告: 无法导入global_config模块，将使用模拟配置")
-
-            class MockLoginSession:
-                sno = "2024001"
-                account_name = "测试学生"
-
-            class MockGlobalConfig:
-                student_json = "student_config.json"
-                rule_csv_path = "rule.csv"
-                rule_server_ip = RULE_SERVER_CONFIG["ip"]
-                rule_server_port = RULE_SERVER_CONFIG["port"]
-
-            config_module = {
-                'Login_Session': MockLoginSession(),
-                'Global_Config': MockGlobalConfig(),
-                'reset_session_score': lambda: True,
-                'get_global_score': lambda: current_score
-            }
-    return config_module
 
 
 def get_student_no_from_request():
@@ -136,9 +91,6 @@ app = Flask(__name__)
 app.register_blueprint(models)
 app.config.update(SECRET_KEY=STUDENT_WEB_CONFIG["secret_key"], SESSION_COOKIE_NAME="circuit_entry")
 socketio = SocketIO(app, cors_allowed_origins="*", transports=['websocket', 'polling'])
-
-# 进程级运行变量仅保留给旧版单机调试接口使用，不作为多用户学生状态来源。
-current_score = 0
 
 LOCAL_CLIENT_BASE = CONFIG_LOCAL_CLIENT_BASE
 

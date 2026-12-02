@@ -151,15 +151,25 @@ def refresh_device_settings():
         _settings_stamp = stamp
 
 
+def default_recording_db() -> Path:
+    home = Global_Config.ProjectRoot
+    legacy = home / "data" / "recordings" / "wiring_history.sqlite3"
+    database = home.parent / "database"
+    if home != Path(__file__).resolve().parent or not (database / "video_project.sql").is_file():
+        return legacy
+    shared = database / legacy.name
+    # An existing checkout can still have recordings and pending submissions at the old path.
+    return legacy if legacy.is_file() and not shared.exists() else shared
+
+
 def get_recording_store() -> WiringRecorder:
     global recording_store
     with recording_store_lock:
         if recording_store is None:
-            path = Path(config_value("recordings_db", "data/recordings/wiring_history.sqlite3",
-                                     "WIRING_RECORDINGS_DB"))
+            path = Path(config_value("recordings_db", default_recording_db(), "WIRING_RECORDINGS_DB"))
             if not path.is_absolute():
                 path = Global_Config.ProjectRoot / path
-            recording_store = WiringRecorder(path, recover=True)
+            recording_store = WiringRecorder(path, recover=True, practice_root=Global_Config.ProjectRoot / "data" / "练习回顾")
         return recording_store
 
 
@@ -427,12 +437,6 @@ def current_wiring_event_locked(session_state: Dict[str, Any]) -> Dict[str, Any]
         "wiringResults": session_state.get("wiringResults", []),
         "timestamp": session_state.get("timestamp", ""),
     }
-
-
-def current_wiring_event(session_id: Optional[str] = None) -> Dict[str, Any]:
-    with state_lock:
-        target_session_id = session_id or active_session_id or runtime_context.get("session_id") or "default"
-        return current_wiring_event_locked(get_or_create_session_state(str(target_session_id)))
 
 
 def sync_gateway_event_from_global(session_id: Optional[str] = None) -> Dict[str, Any]:
@@ -1613,6 +1617,12 @@ def export_recording(recording_id: str):
     # The identifier is generated locally. Use that verified value in the filename.
     return Response(json.dumps(data, ensure_ascii=False, indent=2), mimetype="application/json",
                     headers={"Content-Disposition": f'attachment; filename="wiring-{data["recording_id"]}.json"'})
+
+
+from werkzeug.middleware.dispatcher import DispatcherMiddleware
+from script.practice_review import make_review_app
+
+app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/practice-review": make_review_app(get_recording_store)})
 
 
 if __name__ == "__main__":

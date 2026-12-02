@@ -21,9 +21,12 @@ internal sealed class StudentWindow : Form
     private FormWindowState normalState;
     private ulong navigation;
 
-    internal StudentWindow(bool startFullscreen)
+    private readonly bool review;
+
+    internal StudentWindow(bool startFullscreen, bool practiceReview)
     {
-        Text = "接线实训 · 学生端";
+        review = practiceReview;
+        Text = review ? "回顾练习 · 本地网关" : "接线实训 · 学生端";
         Font = new Font("Microsoft YaHei UI", 10);
         MinimumSize = new Size(640, 420);
         Size = new Size(1152, 780);
@@ -99,7 +102,8 @@ internal sealed class StudentWindow : Form
                 if (e.IsSuccess && core.Source == "about:blank") { allowClose = true; BeginInvoke(new System.Action(Close)); return; }
             }
             if (!e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
-                Failed("无法加载学生页面。请检查网络及网关「通信设置」中的服务器地址。\n\n" + entry + "\n" + e.WebErrorStatus);
+                if (review) Failed("无法打开练习回顾，请检查本地网关服务是否已启动。");
+                else Failed("无法加载学生页面。请检查网络及网关「通信设置」中的服务器地址。\n\n" + entry + "\n" + e.WebErrorStatus);
             else if (e.IsSuccess) { error.Visible = false; web.Visible = true; web.Focus(); }
         };
         core.HistoryChanged += delegate { back.Enabled = web.CanGoBack; };
@@ -115,6 +119,10 @@ internal sealed class StudentWindow : Form
     {
         if (web.CoreWebView2 == null) return;
         try {
+            if (review) {
+                entry = new Uri("http://127.0.0.1:6001/practice-review/");
+                error.Visible = false; web.Visible = true; web.CoreWebView2.Navigate(entry.AbsoluteUri); return;
+            }
             string home = File.ReadAllText(Path.Combine(root, "client-home.txt")).Trim();
             var cfg = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(
                 File.ReadAllText(Path.Combine(home, "local_gateway_config.json")));
@@ -192,6 +200,6 @@ internal sealed class StudentWindow : Form
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new StudentWindow(Array.IndexOf(args, "--fullscreen") >= 0));
+        Application.Run(new StudentWindow(Array.IndexOf(args, "--fullscreen") >= 0, Array.IndexOf(args, "--practice-review") >= 0));
     }
 }

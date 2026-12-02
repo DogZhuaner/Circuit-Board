@@ -1,5 +1,7 @@
 import os
+from ipaddress import ip_address
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
 
@@ -67,13 +69,44 @@ TEACHER_WEB_CONFIG = {
 }
 
 DB_CONFIG = {
-    "host": _env("DB_HOST", "192.168.1.120"),
+    "host": _env("DB_HOST", "127.0.0.1"),
     "port": _env_int("DB_PORT", 3306),
     "user": _env("DB_USER", "admin"),
     "password": _env("DB_PASSWORD", "a214a214"),
     "database": _env("DB_NAME", "multivideo"),
     "auth_plugin": _env("DB_AUTH_PLUGIN", "mysql_native_password"),
+    "connection_timeout": 5,
 }
+
+DB_HOST_FILE = CONFIG_FILE.with_name(CONFIG_FILE.name + ".db-host")
+DB_SETTINGS_KEY = _env("DB_SETTINGS_KEY", "")
+
+
+def database_host() -> str:
+    try:
+        return DB_HOST_FILE.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return DB_CONFIG["host"]
+
+
+def database_config() -> dict:
+    return {**DB_CONFIG, "host": database_host()}
+
+
+def save_database_host(value: str) -> str:
+    if not isinstance(value, str) or "%" in value:
+        raise ValueError("请输入有效的 IPv4 或 IPv6 地址")
+    host = str(ip_address(value.strip()))
+    stream = NamedTemporaryFile(mode="w", encoding="utf-8", dir=DB_HOST_FILE.parent, delete=False)
+    temp = Path(stream.name)
+    try:
+        with stream:
+            stream.write(host + "\n")
+        os.replace(temp, DB_HOST_FILE)
+    finally:
+        temp.unlink(missing_ok=True)
+    return host
+
 
 EXAM_SCORE_KEY = _env("EXAM_SCORE_KEY", "")
 

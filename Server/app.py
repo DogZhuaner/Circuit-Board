@@ -1,4 +1,5 @@
 import json
+from ipaddress import ip_address
 import multiprocessing
 import secrets
 import time
@@ -7,8 +8,7 @@ from collections import Counter
 from pathlib import Path
 from datetime import datetime
 from typing import Optional
-from urllib.parse import urlencode
-from urllib import request as urllib_request, error as urllib_error
+from urllib.parse import urlencode, urlsplit
 
 from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for
 from itsdangerous import URLSafeSerializer
@@ -23,6 +23,9 @@ from exam_access import ExamEntryError, exam_ticket, exam_rule_ticket, check_ins
 from teacher_webui.app import app as teacher_app
 from student_webui.app import app as student_app
 from tools.config import (
+    DB_SETTINGS_KEY,
+    database_host,
+    save_database_host,
     EXAM_SCORE_KEY,
     LOCAL_CLIENT_BASE,
     FACE_LIBRARY_DIR,
@@ -110,31 +113,6 @@ def get_payload():
     return request.form.to_dict() or {}
 
 
-def json_http_request(url, method="GET", payload=None, timeout=8):
-    body = None
-    headers = {}
-    if payload is not None:
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        headers["Content-Type"] = "application/json"
-
-    req = urllib_request.Request(url=url, data=body, headers=headers, method=method)
-    try:
-        with urllib_request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            status = resp.getcode()
-    except urllib_error.HTTPError as exc:
-        raw = exc.read().decode("utf-8", errors="replace")
-        status = exc.code
-    except Exception as exc:
-        return 500, {"success": False, "message": str(exc)}
-
-    try:
-        data = json.loads(raw) if raw else {}
-    except Exception:
-        data = {"success": False, "message": raw}
-    return status, data
-
-
 def perform_login(username, password, identity):
     username = str(username or "").strip()
     password = str(password or "").strip()
@@ -163,8 +141,8 @@ def perform_login(username, password, identity):
             "message": "登录成功",
             "user": {"id": str(uid), "role": identity, "name": name},
         }
-    except Exception as exc:
-        return 500, {"success": False, "message": f"登录失败: {exc}"}
+    except RuntimeError:
+        return 503, {"success": False, "message": "数据库暂时不可用，请检查 MySQL 服务或在页面底部修改数据库地址。"}
     finally:
         connector.close()
 
@@ -252,6 +230,41 @@ def available_exams():
 @app.route("/", methods=["GET"])
 def login_page():
     return render_template("login.html")
+
+
+def local_settings_request() -> bool:
+    hostname = urlsplit(request.host_url).hostname
+    try:
+        loopback_host = hostname == "localhost" or ip_address(hostname).is_loopback
+        return (loopback_host and ip_address(request.remote_addr).is_loopback
+                and not any(h in request.headers for h in ("Forwarded", "X-Forwarded-For", "X-Real-IP", "X-Forwarded-Host")))
+    except ValueError:
+        return False
+
+
+@app.route("/api/settings/database", methods=["GET", "PUT"])
+def database_settings():
+    local = local_settings_request()
+    if request.method == "GET":
+        return jsonify(host=database_host(), needs_key=not local, editable=local or bool(DB_SETTINGS_KEY)), 200, {"Cache-Control": "no-store"}
+
+    if request.headers.get("Origin") not in (None, request.host_url.rstrip("/")) or not request.is_json:
+        return jsonify(message="请从本系统登录页保存设置"), 403
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(message="数据库设置格式无效"), 400
+    if not local:
+        key = data.get("key")
+        if not DB_SETTINGS_KEY or not isinstance(key, str) or not secrets.compare_digest(key.encode(), DB_SETTINGS_KEY.encode()):
+            return jsonify(message="需要有效的数据库设置管理密钥"), 403
+    try:
+        host = save_database_host(data.get("host"))
+    except ValueError:
+        return jsonify(message="请输入有效的 IPv4 或 IPv6 地址，无需填写端口"), 400
+    except OSError:
+        app.logger.exception("无法写入数据库地址设置")
+        return jsonify(message="保存失败，请检查服务器配置目录的写入权限"), 500
+    return jsonify(host=host, message="数据库地址已保存，下次连接时生效")
 
 
 @app.post("/logout")

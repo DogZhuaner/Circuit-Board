@@ -116,7 +116,9 @@ GET /api/get_score_and_contact?session_id=...
 
 记录写入发生在采集处理阶段，页面关闭或停止轮询不会丢弃已经保存的事件。检测期间调用 `/api/stm/query` 也会保存有效采集结果。停止检测时，等待检测线程退出，再尝试采集最后状态并关闭硬件检测。最后采集失败或发生过存储异常时，会话标为 `interrupted`，已保存数据仍可读取。
 
-本地数据库默认保存在 `Client/data/recordings/wiring_history.sqlite3`。可以通过 `WIRING_RECORDINGS_DB` 环境变量或本地配置 `recordings_db` 改变路径，相对路径按 `Client/` 目录解析。数据库文件夹已加入 Git 忽略规则。网关按单进程运行，每台实训机同时录制一个会话。重启后第一次打开记录库时，将未结束会话标为 `interrupted`，新一轮检测另建记录。
+从项目源码运行网关时，首次打开记录库会创建 `database/wiring_history.sqlite3`（相对于项目根目录）。如果旧版源码已在 `Client/data/recordings/` 保存同名记录库，且新位置尚无数据库，网关会继续使用旧库，以便读取已有接线记录和待提交的考试。独立安装的 Windows 网关默认使用客户端数据目录下的 `data/recordings/wiring_history.sqlite3`。
+
+可用环境变量 `WIRING_RECORDINGS_DB` 或本地配置项 `recordings_db` 指定其他位置，环境变量优先。相对路径按客户端数据目录解析，源码运行时通常是 `Client/`。网关按单进程运行，每台实训机同时录制一个会话。重启后第一次打开记录库时，将未结束会话标为 `interrupted`，新一轮检测另建记录。
 
 ### 读取接口
 

@@ -25,12 +25,19 @@ try {
     [IO.Directory]::CreateDirectory($app) | Out-Null
     Copy-Item "$Source\local_gateway.py","$Source\global_config.py" -Destination $app
     foreach ($dir in 'script','tools') { Copy-Tree "$Source\$dir" "$app\$dir" @('/XD','__pycache__') }
+    if (Test-Path "$Source\review_assets\templates\review.html") {
+        Copy-Tree "$Source\review_assets" "$app\review_assets" @()
+    } else {
+        & $Python "$PSScriptRoot\stage_review_assets.py" (Join-Path (Split-Path $Source) 'Server') "$app\review_assets"
+        if ($LASTEXITCODE) { throw 'Could not package the offline review player.' }
+    }
     Copy-Item "$PSScriptRoot\logo.ico","$PSScriptRoot\gateway_console.py","$PSScriptRoot\service_worker.py","$PSScriptRoot\Install-Service.ps1" -Destination $pkg
     $compiler = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     & $compiler /nologo /target:winexe "/win32icon:$PSScriptRoot\logo.ico" /platform:x64 /codepage:65001 "/out:$pkg\CircuitBoardGateway.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.ServiceProcess.dll "$PSScriptRoot\Gateway.cs"
     if ($LASTEXITCODE) { throw 'Service compilation failed' }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     & "$PSScriptRoot\Build-Student.ps1" -Destination $pkg -SdkPackage $WebViewSdkPackage
+    Copy-Item "$pkg\CircuitBoardStudent.exe" "$pkg\CircuitBoardReview.exe"
     $zip = Join-Path $build 'package.zip'
     [IO.Compression.ZipFile]::CreateFromDirectory($pkg,$zip,[IO.Compression.CompressionLevel]::Fastest,$false)
     & $compiler /nologo /target:winexe "/win32icon:$PSScriptRoot\logo.ico" /platform:x64 /codepage:65001 "/out:$Output" "/win32manifest:$PSScriptRoot\setup.manifest" "/resource:$zip,package.zip" /r:System.Windows.Forms.dll /r:System.ServiceProcess.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "$PSScriptRoot\Setup.cs"
