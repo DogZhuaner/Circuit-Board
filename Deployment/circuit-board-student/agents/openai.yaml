@@ -1,0 +1,4 @@
+interface:
+  display_name: "Circuit-Board 学生机部署"
+  short_description: "通过 SSH 安装 Windows 学生端、视觉训练环境和硬件驱动并验收"
+  default_prompt: "请用 $circuit-board-student 在我指定的 Windows 学生机上部署并验证完整实训环境。"

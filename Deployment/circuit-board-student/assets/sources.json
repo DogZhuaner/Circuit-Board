@@ -1,0 +1,37 @@
+{
+  "conda": {
+    "file": "Miniconda.exe",
+    "url": "https://repo.anaconda.com/miniconda/Miniconda3-py314_26.10.0-0-Windows-x86_64.exe",
+    "sha256": "c03f90fd8d6138cfce7435b037cf22f320da27c1829b9bd2603c7676059baa6b"
+  },
+  "ide": {
+    "file": "PyCharm.exe",
+    "url": "https://download.jetbrains.com/python/pycharm-community-2025.2.6.5.exe",
+    "sha256": "5d1857cb760e6032b91cdc7cdd94c94b56f9713479b07a3a7437f6a35cb21b63"
+  },
+  "cuda": {
+    "file": "CUDA.exe",
+    "url": "https://developer.download.nvidia.com/compute/cuda/11.8.0/local_installers/cuda_11.8.0_522.06_windows.exe",
+    "sha256": ""
+  },
+  "ollama": {
+    "file": "OllamaSetup.exe",
+    "url": "https://github.com/ollama/ollama/releases/download/v0.40.26/OllamaSetup.exe",
+    "sha256": "c9863bd8abebee1edc956b10513ee80e553e8a9e23c23b3b2ba342e9d4ffcd66"
+  },
+  "client": {
+    "file": "CircuitBoardStudentSetup.exe",
+    "url": "",
+    "sha256": "da1d2abd407e17f52b83788cf4db33e75d669bba68488ad0be7238e2c2b18cc5"
+  },
+  "serial": {
+    "file": "Prolific.zip",
+    "url": "",
+    "sha256": "ef49d7ac31ec6dd95b9a40213f1d0abd8aad587b95cdab7a1a47998beedf485d"
+  },
+  "mvs": {
+    "file": "MVS_Win_STD_5.1.2_261127.zip",
+    "url": "",
+    "sha256": "9a5a279577f56e31b1295fc2c170fe9076be0fd499421bef77562c39d156e0c5"
+  }
+}

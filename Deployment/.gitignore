@@ -1,0 +1,10 @@
+# 本地安装介质、下载缓存和每台学生机的验收报告
+*.exe
+*.msi
+*.7z
+*.zip
+*.rar
+*.download
+reports/
+audit.json
+.ruff_cache/

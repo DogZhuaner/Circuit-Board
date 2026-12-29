@@ -1,0 +1,70 @@
+﻿包名,版本,类型,来源,Conda 构建标识
+albucore,0.0.24,Python 包,pypi,
+albumentations,2.0.8,Python 包,pypi,
+annotated-types,0.9.0,Python 包,pypi,
+bzip2,1.0.8,环境组件,conda-forge,h0ad9c76_10
+ca-certificates,2026.11.20,环境组件,conda-forge,h4c7d964_0
+certifi,2026.11.20,Python 包,pypi,
+charset-normalizer,3.5.3,Python 包,pypi,
+contourpy,1.4.0,Python 包,pypi,
+cycler,0.12.1,Python 包,pypi,
+filelock,4.7.0,Python 包,pypi,
+fonttools,4.69.1,Python 包,pypi,
+fsspec,2026.9.0,Python 包,pypi,
+idna,3.22,Python 包,pypi,
+Jinja2,3.1.6,Python 包,pypi,
+kiwisolver,1.5.1,Python 包,pypi,
+labelImg,1.8.6,Python 包,pypi,
+libexpat,2.11.0,环境组件,conda-forge,h5461014_0
+libffi,3.7.0,环境组件,conda-forge,h3d046cb_1
+liblzma,5.8.5,环境组件,conda-forge,h6590445_0
+libpython,3.12.16,环境组件,conda-forge,hfb4101e_0_cpython
+libsqlite,3.55.0,环境组件,conda-forge,h6990d8e_100
+libzlib,1.3.2,环境组件,conda-forge,h6590445_4
+lxml,6.2.1,Python 包,pypi,
+MarkupSafe,3.0.4,Python 包,pypi,
+matplotlib,3.11.2,Python 包,pypi,
+mpmath,1.3.0,Python 包,pypi,
+networkx,3.7,Python 包,pypi,
+numpy,2.5.5,Python 包,pypi,
+opencv-python-headless,5.1.0.95,Python 包,pypi,
+openssl,3.6.5,环境组件,conda-forge,hf411b9b_0
+packaging,26.4,Python 包,conda-forge,pyhc364b38_0
+pillow,13.0.0,Python 包,pypi,
+pip,26.3.1,Python 包,conda-forge,pyh8b19718_0
+polars,2.2.0,Python 包,pypi,
+polars-runtime-32,2.2.0,Python 包,pypi,
+psutil,7.2.2,Python 包,pypi,
+pydantic,2.14.4,Python 包,pypi,
+pydantic_core,2.50.5,Python 包,pypi,
+pyparsing,3.3.4,Python 包,pypi,
+PyQt5,5.15.11,Python 包,pypi,
+PyQt5-Qt5,5.15.2,Python 包,pypi,
+PyQt5_sip,12.20.2,Python 包,pypi,
+PySide6,6.9.2,Python 包,pypi,
+PySide6_Addons,6.9.2,Python 包,pypi,
+PySide6_Essentials,6.9.2,Python 包,pypi,
+python,3.12.16,Python 解释器,conda-forge,hb12b558_0_cpython
+python-dateutil,4.0.0,Python 包,pypi,
+PyYAML,6.0.5,Python 包,pypi,
+requests,2.34.2,Python 包,pypi,
+scipy,1.18.1,Python 包,pypi,
+setuptools,84.2.1,Python 包,conda-forge,pyhe730653_0
+shiboken6,6.9.2,Python 包,pypi,
+simsimd,6.5.16,Python 包,pypi,
+stringzilla,5.3.2,Python 包,pypi,
+sympy,1.14.0,Python 包,pypi,
+tk,8.6.13,环境组件,conda-forge,h967ab96_4
+torch,2.7.1+cu118,Python 包,pypi,
+torchvision,0.22.1+cu118,Python 包,pypi,
+typing_extensions,4.16.0,Python 包,pypi,
+typing-inspection,0.4.5,Python 包,pypi,
+tzdata,2026.6,Python 包,pypi,
+ucrt,10.0.28000.0,环境组件,conda-forge,h57928b3_0
+ultralytics-opencv-headless,8.3.253,Python 包,pypi,
+ultralytics-thop,2.2.7,Python 包,pypi,
+urllib3,2.8.1,Python 包,pypi,
+vc,14.5,环境组件,conda-forge,h17caf24_46
+vc14_runtime,14.52.37029,环境组件,conda-forge,h0e191be_46
+vcomp14,14.52.37029,环境组件,conda-forge,h54d7a3b_46
+wheel,0.48.0,Python 包,conda-forge,pyhd8ed1ab_0
