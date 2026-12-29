@@ -1,0 +1,4 @@
+interface:
+  display_name: "Circuit-Board 服务器部署"
+  short_description: "通过 SSH 部署和验收 Ubuntu 实训服务器、MySQL 与桌面启动工具"
+  default_prompt: "使用 $circuit-board-server 检查指定 Ubuntu 主机，按授权部署并验证 Circuit-Board 服务。"

@@ -1,0 +1,22 @@
+[Unit]
+Description=Circuit Board teaching server
+After=network.target mysql.service
+Wants=mysql.service
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@HOME@/Circuit-Board/Server
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=@HOME@/Circuit-Board/.venv/bin/python app.py
+ExecStartPost=/usr/bin/python3 @HOME@/Circuit-Board/check-startup.py --startup
+TimeoutStartSec=65
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
