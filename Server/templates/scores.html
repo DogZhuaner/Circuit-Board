@@ -61,6 +61,7 @@
     }
     .chart-container { position: relative; height: clamp(16rem, 40vh, 25rem); }
   </style>
+<script src="/static/js/model-stream.js"></script>
 <script src="/static/js/session-navigation.js" defer></script>
 </head>
 <body>
@@ -113,7 +114,7 @@
         <div class="panel-content">
           <div class="comment-toolbar">
             <p class="mb-0 text-muted">{{ commentary.count ? '基于最近 ' + commentary.count + ' 场考试成绩及已记录的易错点' : '暂无可用于点评的考试成绩' }}</p>
-            <button class="btn comment-action" type="button" :class="{complete: commentary.comment}"
+            <button class="btn comment-action" type="button" :class="{complete: !generating && !!commentary.comment}"
                     :disabled="generating || !!commentary.comment || !commentary.count"
                     :aria-busy="generating" @click="generateComment">
               <span v-if="generating" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
@@ -187,24 +188,16 @@
         async generateComment() {
           if (this.generating || this.commentary.comment || !this.commentary.count) return;
           this.generating = true;
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 100000);
           try {
-            const response = await fetch({{ url_for('score_feedback.generate_comment')|tojson }}, {
-              method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}',
-              signal: controller.signal
+            const result = await streamModel({{ url_for('score_feedback.generate_comment')|tojson }}, {}, event => {
+              this.commentary.comment += event.delta;
             });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok || typeof data.comment !== 'string' || !data.comment.trim()) {
-              throw new Error(data.message || '生成点评失败，请稍后重试。');
-            }
-            this.commentary = {count: data.count, comment: data.comment};
+            this.commentary.count = result.count;
+            this.commentary.comment = this.commentary.comment.trim();
           } catch (error) {
-            const message = controller.signal.aborted ? '生成点评超时，请重试。' :
-              error instanceof TypeError ? '网络连接失败，请重试。' : error.message;
-            window.alert(message);
+            this.commentary.comment = '';
+            window.alert(error.message);
           } finally {
-            clearTimeout(timer);
             this.generating = false;
           }
         },

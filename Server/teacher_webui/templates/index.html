@@ -534,6 +534,7 @@
             }
         }
     </style>
+<script src="/static/js/model-stream.js"></script>
 <script src="/static/js/session-navigation.js" defer></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='vision/panel.css') }}">
 </head>
@@ -3177,7 +3178,7 @@ const app = createApp({
             });
         },
         setupSocket() {
-            this.socket = io();
+            this.socket = Vue.markRaw(io({ path: {{ (request.script_root ~ '/socket.io')|tojson }} }));
             this.socket.on('connection_established', (data) => {
                 this.connected = true;
             });
@@ -3324,6 +3325,7 @@ const app = createApp({
         });
     },
     beforeUnmount() {
+        this.socket?.disconnect();
         window.removeEventListener('resize', this.refreshRuleCanvas);
         if (this.ruleResizeObserver) {
             this.ruleResizeObserver.disconnect();

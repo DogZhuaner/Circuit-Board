@@ -18,9 +18,7 @@ internal static class Setup
         try {
             if (Directory.Exists(root)) throw new IOException("该软件已安装。请先从 Windows 设置中卸载旧版。");
             string home = @"C:\Client";
-            foreach (string file in new[] { "local_gateway_config.json", @"weights\hand_and_switch.pt" })
-                if (!File.Exists(Path.Combine(home,file))) throw new FileNotFoundException("缺少客户端部署文件：" + Path.Combine(home,file));
-            if (!silent && MessageBox.Show("安装接线检测本地网关，并设为开机自动启动？", "安装本地网关", MessageBoxButtons.OKCancel) != DialogResult.OK) return 1;
+            if (!silent && MessageBox.Show("安装接线实训学生端和运行环境？网关将随系统启动，学生端将在当前用户登录时打开。", "安装接线实训学生端", MessageBoxButtons.OKCancel) != DialogResult.OK) return 1;
             Directory.CreateDirectory(staging);
             using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("package.zip"))
             using (var archive = new ZipArchive(stream, ZipArchiveMode.Read)) archive.ExtractToDirectory(staging);
@@ -35,7 +33,7 @@ internal static class Setup
                 p.WaitForExit(); File.WriteAllText(log, stdout.Result + stderr.Result);
                 if(p.ExitCode!=0) throw new Exception("服务安装失败。日志：" + log);
             }
-            if(!silent) MessageBox.Show("安装完成。可从桌面打开“接线检测本地网关”。","本地网关");
+            if(!silent) MessageBox.Show("安装完成。可从桌面打开“接线实训学生端”。","本地网关");
             return 0;
         } catch(Exception e) {
             File.AppendAllText(log,Environment.NewLine+e.ToString());

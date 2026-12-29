@@ -1,0 +1,52 @@
+[
+  {
+    "id": 1,
+    "nodes": ["FU1-2", "KM1-1/L1"],
+    "score": 12
+  },
+  {
+    "id": 2,
+    "nodes": ["FU1-4", "KM1-3/L2"],
+    "score": 12
+  },
+  {
+    "id": 3,
+    "nodes": ["FU1-6", "KM1-5/L3"],
+    "score": 12
+  },
+  {
+    "id": 4,
+    "nodes": ["KM1-2/T1", "FR1-1/L1"],
+    "score": 12
+  },
+  {
+    "id": 5,
+    "nodes": ["KM1-4/T2", "FR1-3/L2"],
+    "score": 12
+  },
+  {
+    "id": 6,
+    "nodes": ["KM1-6/T3", "FR1-5/L3"],
+    "score": 12
+  },
+  {
+    "id": 7,
+    "nodes": ["FR1-2/T1", "XT1-1"],
+    "score": 8
+  },
+  {
+    "id": 8,
+    "nodes": ["FR1-4/T2", "XT1-2"],
+    "score": 8
+  },
+  {
+    "id": 9,
+    "nodes": ["FR1-6/T3", "XT1-3"],
+    "score": 8
+  },
+  {
+    "id": 10,
+    "nodes": ["FR1-98/NO", "HL1-1"],
+    "score": 4
+  }
+]

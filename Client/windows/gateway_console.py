@@ -514,10 +514,14 @@ class Console(W.QWidget):
         self.serial_result.clear()
 
         def execute():
+            from script.serial_tools import MATRIX_FRAME_SIZE, receive_timeouts
+            timeout = os.getenv('STM_TIMEOUT') or read_config().get('stm_timeout', 3)
+            size = MATRIX_FRAME_SIZE if action == 'read' else 7
+            response_timeout = sum(receive_timeouts(size, baud, timeout)) + 8
             with requests.Session() as session:
                 session.trust_env = False
                 response = session.post('http://127.0.0.1:6001/api/diagnostics/serial/' + action,
-                                        json={'port': port, 'baudrate': baud}, timeout=(2, 20))
+                                        json={'port': port, 'baudrate': baud}, timeout=(2, response_timeout))
                 data = response.json()
                 if not response.ok:
                     raise ValueError(context + '　' + data.get('message', '网关请求失败'))

@@ -2,6 +2,7 @@
     [string]$Source = (Split-Path $PSScriptRoot),
     [string]$Python = (Join-Path (Split-Path $PSScriptRoot) '.venv\Scripts\python.exe'),
     [string]$WebViewSdkPackage,
+    [string]$Prerequisites = (Join-Path $PSScriptRoot 'prerequisites'),
     [string]$Output = (Join-Path $PWD 'CircuitBoardGatewaySetup.exe')
 )
 $ProgressPreference='SilentlyContinue'
@@ -21,10 +22,37 @@ try {
     $runtime = Join-Path $pkg 'runtime'
     Copy-Tree $roots[0] $runtime @('/XD','__pycache__','site-packages','Scripts','Doc','include','libs')
     Copy-Tree $roots[1] "$runtime\Lib\site-packages" @('/XD','__pycache__')
+    $camera = Join-Path $Prerequisites 'Win64_x64'
+    if (!(Test-Path "$camera\MvCameraControl.dll")) { throw 'Missing Hikrobot x64 runtime.' }
+    Copy-Tree $camera $runtime @()
+    Copy-Tree "$Prerequisites\Licenses" "$pkg\MVS-Licenses" @()
     $app = Join-Path $pkg 'app'
     [IO.Directory]::CreateDirectory($app) | Out-Null
     Copy-Item "$Source\local_gateway.py","$Source\global_config.py" -Destination $app
-    foreach ($dir in 'script','tools') { Copy-Tree "$Source\$dir" "$app\$dir" @('/XD','__pycache__') }
+    $seed = Join-Path $pkg 'defaults'
+    [IO.Directory]::CreateDirectory("$seed\data\rules") | Out-Null
+    [IO.Directory]::CreateDirectory("$seed\weights") | Out-Null
+    $cfg = Get-Content "$Source\local_gateway_config.json" -Encoding UTF8 -Raw | ConvertFrom-Json
+    $defaults = [ordered]@{
+        server_base=$cfg.server_base; cors_origins=$cfg.cors_origins; request_timeout=$cfg.request_timeout
+        student_no=''; student_name=''; test_id=''; test_name=''; rule_filename=''
+        local_rule_path='./data/rules/current_rule.json'
+        stm_port=$cfg.stm_port; stm_baud=$cfg.stm_baud; stm_timeout=$cfg.stm_timeout
+    }
+    [IO.File]::WriteAllText("$seed\local_gateway_config.json", ($defaults | ConvertTo-Json))
+    Copy-Item "$Source\weights\hand_and_switch.pt" "$seed\weights"
+    Copy-Item "$Source\data\label.csv" "$seed\data"
+    Copy-Item "$Source\data\rules\长动.json" "$seed\data\rules"
+    [IO.Directory]::CreateDirectory("$pkg\prerequisites") | Out-Null
+    foreach ($file in 'vc_redist.x64.exe','webview2.exe') {
+        $path = Join-Path $Prerequisites $file
+        $sig = Get-AuthenticodeSignature $path
+        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') {
+            throw "Invalid Microsoft signature: $path"
+        }
+        Copy-Item $path "$pkg\prerequisites"
+    }
+    foreach ($dir in 'script','tools\Python\MvImport') { Copy-Tree "$Source\$dir" "$app\$dir" @('/XD','__pycache__') }
     if (Test-Path "$Source\review_assets\templates\review.html") {
         Copy-Tree "$Source\review_assets" "$app\review_assets" @()
     } else {

@@ -7,6 +7,7 @@ from flask import Blueprint, current_app, jsonify, request, session, url_for
 from mysql.connector import Error, IntegrityError
 
 from db import MySQLConnector
+from tools.model_stream import stream_response, wants_stream
 from score_feedback import split_knowledge_points
 from student_webui.model_service import ModelError
 from teacher_webui.exam_feedback import exam_comment, exam_score_summary
@@ -238,10 +239,14 @@ def teaching_routes(read_rule_file, validate_rules):
     def generate_exam_comment(exam_id):
         if not request.is_json:
             raise FormError('请求格式有误，请刷新后重试', 415)
+        # Drain the unused JSON body before the streaming response starts.
+        request.get_data(cache=False)
         name, rows, summary = read_ended_exam_scores(exam_id)
         if not summary['count']:
             raise FormError('本场考试暂无有效成绩', 422)
         try:
+            if wants_stream():
+                return stream_response(exam_comment(name, rows, summary, stream=True))
             comment = exam_comment(name, rows, summary)
         except ModelError as exc:
             return jsonify(success=False, message=str(exc)), exc.status

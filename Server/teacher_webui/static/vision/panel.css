@@ -79,3 +79,15 @@
 #vp-model-form button{background:white;color:#5345c8;cursor:pointer}
 .vp-model-actions{display:flex;justify-content:flex-end;gap:8px}
 #vp-model-form button[type=submit]{background:#5846df;color:white}
+
+#vp-empty.vp-stream {
+  height: 100%;
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 16px;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.6 monospace;
+  cursor: text;
+}

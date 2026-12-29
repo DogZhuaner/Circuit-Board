@@ -17,6 +17,6 @@ try {
     Copy-Item "$sdk\Microsoft.Web.WebView2.Core.dll","$sdk\Microsoft.Web.WebView2.WinForms.dll","$work\sdk\runtimes\win-x64\native\WebView2Loader.dll" $Destination
     Copy-Item "$work\sdk\LICENSE.txt" "$Destination\WebView2-LICENSE.txt"
     Copy-Item "$work\sdk\NOTICE.txt" "$Destination\WebView2-NOTICE.txt"
-    & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /codepage:65001 "/out:$Destination\CircuitBoardStudent.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/r:$sdk\Microsoft.Web.WebView2.Core.dll" "/r:$sdk\Microsoft.Web.WebView2.WinForms.dll" "$PSScriptRoot\Student.cs"
+    & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe "/win32icon:$PSScriptRoot\logo.ico" /platform:x64 /codepage:65001 "/out:$Destination\CircuitBoardStudent.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/r:$sdk\Microsoft.Web.WebView2.Core.dll" "/r:$sdk\Microsoft.Web.WebView2.WinForms.dll" "$PSScriptRoot\Student.cs"
     if ($LASTEXITCODE) { throw 'Student client compilation failed.' }
 } finally { Remove-Item $work -Recurse -Force }

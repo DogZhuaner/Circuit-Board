@@ -1,0 +1,52 @@
+[
+  {
+    "id": 1,
+    "nodes": ["L1", "QS1-1"],
+    "score": 12
+  },
+  {
+    "id": 2,
+    "nodes": ["L2", "QS1-3"],
+    "score": 12
+  },
+  {
+    "id": 3,
+    "nodes": ["L3", "QS1-5"],
+    "score": 12
+  },
+  {
+    "id": 4,
+    "nodes": ["QS1-2", "FU1-1"],
+    "score": 12
+  },
+  {
+    "id": 5,
+    "nodes": ["QS1-4", "FU1-3"],
+    "score": 12
+  },
+  {
+    "id": 6,
+    "nodes": ["QS1-6", "FU1-5"],
+    "score": 12
+  },
+  {
+    "id": 7,
+    "nodes": ["FU1-2", "KM1-1/L1"],
+    "score": 8
+  },
+  {
+    "id": 8,
+    "nodes": ["FU1-4", "KM1-3/L2"],
+    "score": 8
+  },
+  {
+    "id": 9,
+    "nodes": ["FU1-6", "KM1-5/L3"],
+    "score": 8
+  },
+  {
+    "id": 10,
+    "nodes": ["QS1-8", "PLC-N"],
+    "score": 4
+  }
+]

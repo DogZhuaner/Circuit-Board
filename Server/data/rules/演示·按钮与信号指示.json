@@ -1,0 +1,52 @@
+[
+  {
+    "id": 1,
+    "nodes": ["SB1-4/NO", "PLC-I0.0"],
+    "score": 12
+  },
+  {
+    "id": 2,
+    "nodes": ["SB2-4/NO", "PLC-I0.1"],
+    "score": 12
+  },
+  {
+    "id": 3,
+    "nodes": ["SB3-4/NO", "PLC-I0.2"],
+    "score": 12
+  },
+  {
+    "id": 4,
+    "nodes": ["KM1-14/NO", "PLC-I0.3"],
+    "score": 12
+  },
+  {
+    "id": 5,
+    "nodes": ["KM2-14/NO", "PLC-I0.4"],
+    "score": 12
+  },
+  {
+    "id": 6,
+    "nodes": ["KM3-14/NO", "PLC-I0.5"],
+    "score": 12
+  },
+  {
+    "id": 7,
+    "nodes": ["PLC-Q0.0", "HL1-1"],
+    "score": 8
+  },
+  {
+    "id": 8,
+    "nodes": ["PLC-Q0.1", "HL2-1"],
+    "score": 8
+  },
+  {
+    "id": 9,
+    "nodes": ["PLC-Q0.2", "HL3-1"],
+    "score": 8
+  },
+  {
+    "id": 10,
+    "nodes": ["PLC-M", "PLC-1M"],
+    "score": 4
+  }
+]

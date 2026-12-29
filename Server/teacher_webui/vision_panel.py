@@ -4,9 +4,11 @@ import io
 import json
 import os
 from collections import Counter
+from contextlib import closing
 from pathlib import Path
 
 from tools.model_client import ModelClient, ProviderError
+from tools.model_stream import stream_response, wants_stream
 from flask import Blueprint, jsonify, request
 from jsonschema import Draft202012Validator
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -304,19 +306,35 @@ def valid_box(box):
 
 
 def read_schematic(client, model, image=None, installation=None):
+    # Existing callers expect a single validated panel.
+    return next(schematic_events(client, model, image, installation, stream=False))["result"]
+
+
+def schematic_events(client, model, image=None, installation=None, *, stream=True):
     skill = (SKILL.parent / "circuit-wire-pairs" / "SKILL.md").read_text(encoding="utf-8")
 
-    def read(prompt, images):
+    def read(stage, prompt, images):
         content = [{"type":"text", "text":prompt}]
         content.extend({"type":"image_url","image_url":{"url":url}} for url in images)
         payload = {"model":model, "temperature":0, "max_tokens":8000,
                    "response_format":{"type":"json_object"},
                    "messages":[{"role":"system","content":skill},{"role":"user","content":content}]}
-        return json.loads(client.complete(payload, timeout=600))
+        if not stream:
+            return json.loads(client.complete(payload, timeout=600))
+        yield {"stage": stage}
+        parts = []
+        with closing(client.stream(payload, timeout=600)) as chunks:
+            for text in chunks:
+                parts.append(text)
+                yield {"delta": text}
+        try:
+            return json.loads("".join(parts))
+        except json.JSONDecodeError as exc:
+            raise ProviderError("模型输出不是有效的网表 JSON，请重新识图。") from exc
 
     obs = None
     if image:
-        obs = read("读取原理图，返回 title、nets。每个双端网络附 boxes，按 ends 顺序标记端点位置，"
+        obs = yield from read("辨认原理图端子与连线", "读取原理图，返回 title、nets。每个双端网络附 boxes，按 ends 顺序标记端点位置，"
                    "以画面左上为原点归一到 0..1000 的 [左,上,右,下]。"
                    "若有局部无法分辨，给该网络添加 review_box 包含疑点和邻近标注。", [image])
         # One bounded reread per uncertain region; preserve original line identity.
@@ -331,7 +349,7 @@ def read_schematic(client, model, image=None, installation=None):
                     buf = io.BytesIO()
                     crop.save(buf,format="PNG")
                     inset = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
-                    correction = read("第一张为原图，第二张为疑点局部。只复核网络 " +
+                    correction = yield from read("复核网络 " + str(net["line"]), "第一张为原图，第二张为疑点局部。只复核网络 " +
                                       str(net["line"]) + "，返回 {line,ends}；无法确定返回空 ends。", [image,inset])
                     ends = correction.get("ends")
                     if (str(correction.get("line")) == str(net["line"]) and isinstance(ends,list)
@@ -344,7 +362,7 @@ def read_schematic(client, model, image=None, installation=None):
         obs["kind"] = "schematic"
     physical = None
     if installation:
-        physical = read("当前为实体施工接线图。逐根读取有明确连线或双端对应标记的物理导线。"
+        physical = yield from read("核对施工图导线", "当前为实体施工接线图。逐根读取有明确连线或双端对应标记的物理导线。"
                         "返回 {title,edges:[{from,to,basis,boxes}]}，from/to 使用原位号:端点角色；"
                         "basis写出线号及双方的对端标记或明确可追踪的直连证据，不能仅凭同线号或同网枚举。"
                         "boxes 按 from,to 顺序给两端所在位置，各为0..1000的[左,上,右,下]。"
@@ -353,7 +371,7 @@ def read_schematic(client, model, image=None, installation=None):
             raise ValueError("施工图缺少逐线证据表")
     if obs is None:
         obs = {"kind":"installation", "title":physical["title"], "nets":[]}
-    return map_observations(obs, physical)
+    yield {"result": map_observations(obs, physical)}
 
 
 BAILIAN_BASE = "https://dashscope.aliyuncs.com/compatible-mode/v1"
@@ -417,6 +435,8 @@ def analyze():
     try:
         client = selected_vision_client(request.form)
         model = request.form.get("model", "").strip() or os.getenv("CIRCUIT_VLM_MODEL", DEFAULT_VISION_MODEL)
+        if wants_stream():
+            return stream_response(schematic_events(client, model, data, installation))
         return jsonify(read_schematic(client, model, data, installation))
     except ProviderError as exc:
         return jsonify(error=str(exc)), 502

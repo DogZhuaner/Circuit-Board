@@ -1,4 +1,7 @@
-"""Non-streaming model transport shared by practice, vision and the skill CLI."""
+"""Model transport shared by practice, vision and the skill CLI."""
+import json
+from collections.abc import Iterator
+from contextlib import closing
 from urllib.parse import quote, urlsplit
 
 import requests
@@ -67,12 +70,12 @@ class ModelClient:
                 for i in items if isinstance(i, dict) and isinstance(i.get(name), str)
                 and (self.protocol != "gemini" or "generateContent" in i.get("supportedGenerationMethods", []))]
 
-    def complete(self, payload, timeout=90):
+    def _prepare(self, payload, *, stream=False):
         kind = self.protocol
         model = payload["model"]
         limit = payload.get("max_tokens", 4096)
         if kind == "openai":
-            body = dict(payload)
+            body = dict(payload, stream=stream)
             path = "/chat/completions"
         else:
             messages, system = [], []
@@ -108,7 +111,7 @@ class ModelClient:
                 path = "/chat"
                 if instruction:
                     messages.insert(0, dict(role="system", content=instruction))
-                body = dict(model=model, messages=messages, stream=False, options=dict(num_predict=limit, **temperature))
+                body = dict(model=model, messages=messages, stream=stream, options=dict(num_predict=limit, **temperature))
                 if fmt:
                     body["format"] = fmt.get("json_schema", {}).get("schema", "json")
             elif kind == "anthropic":
@@ -123,6 +126,15 @@ class ModelClient:
                     body["generationConfig"]["responseMimeType"] = "application/json"
                 if instruction:
                     body["systemInstruction"] = {"parts":[{"text":instruction}]}
+        if stream and kind == "gemini":
+            path = path.removesuffix(":generateContent") + ":streamGenerateContent?alt=sse"
+        elif stream and kind == "anthropic":
+            body["stream"] = True
+        return path, body
+
+    def complete(self, payload, timeout=90):
+        path, body = self._prepare(payload)
+        kind = self.protocol
         try:
             result = self.request(path, body, timeout)
         except ProviderError as exc:
@@ -131,6 +143,10 @@ class ModelClient:
             if kind != "openai" or exc.status not in (400, 422) or optional.isdisjoint(body):
                 raise
             result = self.request(path, {k: v for k, v in body.items() if k not in optional}, timeout)
+        return self._text(result)
+
+    def _text(self, result):
+        kind = self.protocol
         try:
             if kind == "openai":
                 choice = result["choices"][0]
@@ -146,8 +162,90 @@ class ModelClient:
                 reason = candidate.get("finishReason")
         except (KeyError, IndexError, TypeError, AttributeError) as exc:
             raise ProviderError("模型响应缺少有效的文本结果。") from exc
-        if reason in ("length", "MAX_TOKENS", "max_tokens"):
-            raise ProviderError("模型输出被截断，请提高输出上限或缩小输入范围。")
+        self._check_finish(reason)
         if not isinstance(text, str) or not text.strip():
             raise ProviderError("模型未返回文本。")
         return text
+
+    @staticmethod
+    def _check_finish(reason):
+        if reason in ("length", "MAX_TOKENS", "max_tokens"):
+            raise ProviderError("模型输出被截断，请提高输出上限或缩小输入范围。")
+
+    def _delta(self, event: dict) -> tuple[str, bool]:
+        """Return only visible answer text, excluding reasoning and usage events."""
+        if "error" in event:
+            raise ProviderError("模型服务生成失败，请重试。")
+        if self.protocol == "ollama":
+            self._check_finish(event.get("done_reason"))
+            return event.get("message", {}).get("content", ""), event.get("done") is True
+        if self.protocol == "anthropic":
+            delta = event.get("delta", {})
+            self._check_finish(delta.get("stop_reason"))
+            if delta.get("type") == "text_delta":
+                return delta["text"], False
+            return "", event.get("type") == "message_stop"
+        key = "candidates" if self.protocol == "gemini" else "choices"
+        if not event.get(key):
+            return "", False
+        choice = event[key][0]
+        if self.protocol == "gemini":
+            reason = choice.get("finishReason")
+            parts = choice.get("content", {}).get("parts", [])
+            text = "".join(part.get("text", "") for part in parts if not part.get("thought"))
+        else:
+            reason = choice.get("finish_reason")
+            text = choice.get("delta", {}).get("content") or ""
+        self._check_finish(reason)
+        if reason and reason not in ("stop", "STOP"):
+            raise ProviderError("模型未完成文本生成，请重试。")
+        return text, bool(reason)
+
+    def _open_stream(self, path: str, body: dict, timeout: int) -> requests.Response:
+        options = dict(headers=self.headers, timeout=(5, timeout), allow_redirects=False, stream=True)
+        response = requests.post(self.base + path, json=body, **options)
+        # Match the existing compatibility retry for servers without JSON mode.
+        if self.protocol == "openai" and response.status_code in (400, 422) and "response_format" in body:
+            response.close()
+            body = {key: value for key, value in body.items() if key != "response_format"}
+            response = requests.post(self.base + path, json=body, **options)
+        return response
+
+    def stream(self, payload: dict, timeout: int = 90) -> Iterator[str]:
+        path, body = self._prepare(payload, stream=True)
+        try:
+            with closing(self._open_stream(path, body, timeout)) as response:
+                if response.status_code != 200:
+                    raise ProviderError(f"模型服务返回 HTTP {response.status_code}", response.status_code)
+                media = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                if media == "application/json" and self.protocol != "ollama":
+                    # Some compatible servers ignore stream=true and send one final object.
+                    yield self._text(response.json())
+                    return
+                has_text = False
+                finished = False
+                for raw in response.iter_lines(chunk_size=1):
+                    if not raw.strip() or raw.startswith((b":", b"event:", b"id:", b"retry:")):
+                        continue
+                    data = raw.removeprefix(b"data:").strip()
+                    if data == b"[DONE]":
+                        finished = True
+                        break
+                    text, finished = self._delta(json.loads(data))
+                    if text:
+                        has_text = has_text or bool(text.strip())
+                        yield text
+                    if finished:
+                        break
+                if not finished:
+                    raise ProviderError("模型输出中断，请重试。")
+                if not has_text:
+                    raise ProviderError("模型未返回文本。")
+        except ProviderError:
+            raise
+        except requests.Timeout as exc:
+            raise ProviderError("模型服务响应超时，请重试。", 504) from exc
+        except requests.RequestException as exc:
+            raise ProviderError("模型连接中断，请重试。") from exc
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+            raise ProviderError("模型返回的流式数据无效，请重试。") from exc

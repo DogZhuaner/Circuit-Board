@@ -96,7 +96,9 @@ app.jinja_loader = ChoiceLoader([
     PrefixLoader({"wiring_panel": FileSystemLoader(os.path.join(parent_dir, "templates", "wiring_panel"))}),
 ])
 app.config.update(SECRET_KEY=STUDENT_WEB_CONFIG["secret_key"], SESSION_COOKIE_NAME="circuit_entry")
-socketio = SocketIO(app, cors_allowed_origins="*", async_mode='eventlet')
+# The unified Server runs threaded Werkzeug. Only the standalone launcher uses eventlet.
+socketio = SocketIO(app, cors_allowed_origins="*",
+                    async_mode='eventlet' if __name__ == '__main__' else 'threading')
 
 # 全局变量
 current_score = 0
@@ -940,7 +942,7 @@ def get_students_scores():
                er.test_name, er.knowledge, et.publish_time
         FROM exam_result er
         LEFT JOIN student s ON CAST(er.student_no AS UNSIGNED) = s.sno
-        LEFT JOIN exam_test et ON CAST(er.test_id AS UNSIGNED) = et.test_id
+        LEFT JOIN exam_test et ON BINARY er.test_id = BINARY CAST(et.id AS CHAR)
         ORDER BY er.id DESC
         """
     )

@@ -15,6 +15,7 @@ from tools.model_client import ModelClient, ProviderError
 from flask import Blueprint, current_app, jsonify, request, session
 
 from tools.config import PRACTICE_MODEL_DEFAULTS
+from tools.model_stream import stream_response, wants_stream
 
 models = Blueprint('practice_models', __name__)
 
@@ -149,20 +150,22 @@ def save_settings():
     return jsonify(success=True, settings=public_settings(config))
 
 
-def completion(kind, content, *, instructions: str | None = None):
+def completion(kind, content, *, instructions: str | None = None, stream: bool = False):
     config = read_settings(session['student']['id'])
     if not config[kind]:
         raise ModelError('请先在「大模型信息设置」中保存模型。')
-    return model_completion(config, config[kind], content, instructions=instructions)
+    return model_completion(config, config[kind], content, instructions=instructions, stream=stream)
 
 
-def model_completion(config, model: str, content, *, instructions: str | None = None):
+def model_completion(config, model: str, content, *, instructions: str | None = None, stream: bool = False):
     messages = []
     if instructions:
         messages.append({'role': 'system', 'content': instructions})
     messages.append({'role': 'user', 'content': content})
     try:
-        return client(config).complete({'model': model, 'messages': messages, 'stream': False})
+        provider = client(config)
+        payload = {'model': model, 'messages': messages}
+        return provider.stream(payload) if stream else provider.complete(payload)
     except ProviderError as exc:
         if isinstance(exc.__cause__, Timeout):
             raise ModelError('模型服务响应超时，请重试。', 504) from exc
@@ -195,6 +198,8 @@ def ai_chat():
             raise ModelError('无效的图片数据。') from None
         content = [{'type': 'text', 'text': question or '请解释这张图片。'},
                    {'type': 'image_url', 'image_url': {'url': image}}]
+    if wants_stream():
+        return stream_response(completion('chat', content, stream=True))
     return jsonify(success=True, answer=completion('chat', content),
                    timestamp=datetime.now().strftime('%H:%M:%S'))
 
@@ -251,6 +256,9 @@ D. 选项D
 4. 简答题要考察学生对知识点的深入理解和应用能力
 5. 解析要详细，帮助学生理解知识点
 6. **非常重要：不要生成任何额外的分隔符（如###、===等）或装饰性文本，只生成符合上述格式的题目内容**"""
+    if wants_stream():
+        return stream_response(completion('question', prompt, stream=True),
+                               subject=subject_filter, knowledge=knowledge_filter)
     text = completion('question', prompt)
     return jsonify(success=True, question={'subject': subject_filter, 'knowledge': knowledge_filter,
                                           'question': text, 'raw_response': text})

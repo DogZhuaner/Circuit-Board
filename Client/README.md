@@ -12,20 +12,24 @@
 
 ## Windows 服务版
 
-在已部署客户端数据的 Windows x64 学生机上，双击 `CircuitBoardGatewaySetup.exe` 并确认管理员授权。安装时会使用 `C:\Client` 下已有的配置、权重、数据、图像和考试签名文件。安装包自带 Python 和项目依赖。实物检测还需要相机厂商的 MVS 运行库以及与设备匹配的串口配置。
+在 Windows 10/11 x64 学生机上运行安装程序（本次发布名为 `CircuitBoardStudentSetup.exe`），确认管理员授权。安装程序包含独立的 Python 运行环境、项目依赖、模型、海康 x64 相机运行库、Visual C++ 和 WebView2 离线安装程序。安装时会创建 `C:\Client` 下的初始配置和数据目录，保留已有的同名文件。业务登录仍需连接服务器。相机及电路盘需接入对应硬件，USB 设备可能需要配套驱动。
 
-安装后，Windows 在开机时自动启动 `CircuitBoardGateway` 服务，以 LocalService 身份监听 `127.0.0.1:6001`。桌面和开始菜单的“接线检测本地网关”可查看服务状态、启停服务和打开日志。关闭控制窗口后服务继续运行。请在检测结束后停止服务。日志位于 `C:\ProgramData\CircuitBoardGateway\logs`。在“设置 → 应用”中卸载“接线检测本地网关”可移除服务和软件，客户端数据继续保存在 `C:\Client`。
+安装包不含考试签名密钥、已选考试或学生记录。正式考试前由管理员通过受控渠道单独部署与服务器匹配的 `C:\Client\exam-score.key`，只给 SYSTEM、管理员及 LocalService 读取权限。
 
-学生可双击“接线实训学生端”，或从网关“运行概览”中点击“打开学生端”直接全屏进入，按 Esc 可退出全屏。窗口使用 Windows 的 Microsoft Edge WebView2 Runtime，在本机显示所配置业务服务器的学生登录和选考入口。支持窗口最大化、工具栏放大和缩小、点击百分比恢复 100%、F11 切换全屏、Esc 退出全屏。连接失败时可在网关中修改服务器地址，再点“重新连接”。学生端需要业务服务器在线，局域网摄像头网页登录应使用受信任的 HTTPS 地址。
+安装后，Windows 在开机时自动启动 `CircuitBoardGateway` 服务，以 LocalService 身份监听 `127.0.0.1:6001`。桌面和开始菜单的“接线检测本地网关”可查看服务状态、启停服务和打开日志。关闭控制窗口后服务继续运行。请在检测结束后停止服务。日志位于 `C:\ProgramData\CircuitBoardGateway\logs`。在“设置 → 应用”中卸载“接线实训学生端及本地网关”可移除服务和软件，客户端数据继续保存在 `C:\Client`。
+
+安装账号登录 Windows 后会通过个人启动文件夹中的快捷方式自动打开学生端。删除该启动文件夹内的“接线实训学生端”快捷方式可以取消窗口自启，保留网关服务。学生可双击“接线实训学生端”，或从网关“运行概览”中点击“打开学生端”直接全屏进入，按 Esc 可退出全屏。窗口使用 Windows 的 Microsoft Edge WebView2 Runtime，在本机显示所配置业务服务器的学生登录和选考入口。支持窗口最大化、工具栏放大和缩小、点击百分比恢复 100%、F11 切换全屏、Esc 退出全屏。连接失败时可在网关中修改服务器地址，再点“重新连接”。学生端需要业务服务器在线，局域网摄像头网页登录应使用受信任的 HTTPS 地址。
 
 桌面窗口的“通信设置”支持填写服务器地址和端口、验证业务健康接口、从当前地址和 Windows 邻居缓存中查找服务器，并刷新可用 COM 口、选择波特率。点击“保存通信设置”写入本机配置。已有检测会话沿用原设置。
 
 “工业相机 → 打开相机调试窗口”可枚举海康 GigE/USB 设备，按序列号选择相机、预览图像、读取支持的曝光与增益范围，并用本机模型对当前帧运行检测。保存后，正式检测会使用所选设备、参数和置信度。相机为独占采集，请先结束预览，再开始正式检测。
 
-在 Windows 上重新生成安装包时，使用已安装本项目依赖的 x64 Python 3.11 环境。在客户端目录的 PowerShell 中运行：
+在 Windows 构建机上准备独立的 Python 3.11 x64 环境，安装 requirements.txt 和匹配的 PyTorch、torchvision。本次构建使用 CPU 版 torch 2.6.0 和 torchvision 0.21.0。请把微软签名的 x64 Visual C++ 和 WebView2 独立安装包分别命名为 vc_redist.x64.exe 和 webview2.exe，与海康 MVS SDK 的 Win64_x64 运行库目录及 Licenses 目录放入同一个构建依赖目录。构建脚本从本地配置提取服务器地址和串口参数，并从同级的 Server 目录提取回顾页面。可通过 -WebViewSdkPackage 指定已下载的 WebView2 SDK 1.0.2903.40。
+
+在 Client 目录中运行以下 PowerShell 命令。
 
 ```powershell
-.\windows\Build-Gateway.ps1 -Python .\.venv\Scripts\python.exe
+.\windows\Build-Gateway.ps1 -Python .\.venv\Scripts\python.exe -Prerequisites C:\Build\prerequisites -Output .\CircuitBoardStudentSetup.exe
 ```
 
 ## 启动顺序

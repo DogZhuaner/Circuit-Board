@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>接线检测 · 本地网关</title>
+  <style>
+    body {margin:0;background:#edf3f5;color:#193743;font:16px/1.6 system-ui,sans-serif}
+    main {max-width:640px;margin:10vh auto;padding:24px}
+    header,div,nav {display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+    h1 {font-size:28px;margin:0}
+    span {background:#d5eee5;color:#12634f;padding:4px 12px;border-radius:20px}
+    dl {background:white;padding:6px 24px;border-radius:14px;border:1px solid #d5e1e6;margin:24px 0}
+    div {padding:16px 0;border-bottom:1px solid #e6edef}
+    div:last-child {border:0}
+    dt {color:#536976}
+    dd {margin:0;overflow-wrap:anywhere;font-weight:500}
+    a {color:#126c66;text-decoration:none}
+    a:first-child {color:white;background:#126c66;border-radius:8px;padding:9px 18px}
+  button {flex:1;cursor:pointer;border:0;border-radius:10px;background:#126c66;color:white;font:inherit;padding:12px;min-width:110px}
+    button[data-action=stop] {background:#fbe5df;color:#942f20}
+    button[data-action=query] {background:#193743}
+    button:disabled {opacity:.55;cursor:wait}
+    section {background:white;border-radius:14px;padding:20px;margin-bottom:24px}
+    h2 {margin:0 0 16px;font-size:20px}
+    output {display:block;margin-top:18px;white-space:pre-wrap;max-height:320px;overflow:auto}
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>接线检测 · 本地网关</h1><span>● 服务运行中</span></header>
+    <dl>
+      <div><dt>检测状态</dt><dd id="state">{{ '会话检测中' if running else '接线已开启' if testing else '空闲' }}</dd></div>
+      <div><dt>配置串口</dt><dd>{{ port }}</dd></div>
+      <div><dt>波特率</dt><dd>{{ baud }} bps</dd></div>
+    </dl>
+    <section>
+      <h2>电路盘测试</h2>
+      <nav>
+        <button data-action="start">开启接线</button>
+        <button data-action="stop">关闭接线</button>
+        <button data-action="query">获取结果</button>
+      </nav>
+      <output aria-live="polite">开启接线后，点击获取结果查看当前接线对。</output>
+    </section>
+    <nav><a href="/practice-review/">回顾练习</a><a href="/">刷新状态</a></nav>
+  </main>
+<script>
+const buttons = document.querySelectorAll('button[data-action]')
+const result = document.querySelector('output')
+const state = document.querySelector('#state')
+for (const button of buttons) button.onclick = async () => {
+  const action = button.dataset.action
+  buttons.forEach(b => b.disabled = true)
+  result.textContent = '正在等待电路盘响应…'
+  try {
+    const response = await fetch('/local/board/' + action, {method:'POST'})
+    const data = await response.json()
+    if (!data.success) {
+      result.textContent = ({no_data:'未收到电路盘数据', bad_length:'电路盘返回的数据不完整'})[data.query_status] || data.message
+    } else if (action === 'query') {
+      result.textContent = '共 ' + data.count + ' 对接线\n' + data.connections.map(([a,b]) => a + '  ↔  ' + b).join('\n')
+    } else {
+      state.textContent = action === 'start' ? '接线已开启' : '接线已关闭'
+      result.textContent = data.message
+    }
+  } catch {
+    result.textContent = '无法确认操作结果，请检查本地网关。'
+  } finally {
+    buttons.forEach(b => b.disabled = false)
+  }
+}
+</script>
+</body>
+</html>

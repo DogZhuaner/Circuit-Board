@@ -225,7 +225,11 @@
     button.textContent=maximized?"❐":"□";
     button.title=maximized?"还原大小":"最大化";button.setAttribute("aria-label",button.title);
   };
+  let activeAnalysis;
   function clear(){
+    activeAnalysis?.abort();
+    el("empty").textContent = "请选择图片或打开示例";
+    el("empty").classList.remove("vp-stream");
     equivalent=null;el("plan").checked=false;el("plan-option").hidden=true;
     el("networks").hidden=true;el("network-list").replaceChildren();
     pages=[];el("pager").hidden=true;
@@ -395,8 +399,29 @@
   el("run").onclick=analyze;
   async function analyze(){
     const nonce=++epoch;clear();el("run").disabled=true;el("status").textContent="视觉模型正在辨认端子与连线…";
-    try{const form=modelFields(config);form.append("image",file);const data=await post(dialog.dataset.api,{body:form});
-      if(nonce!==epoch)return;doc=data.netlist;
+    activeAnalysis = new AbortController();
+    const preview = el("empty");
+    preview.classList.add("vp-stream");
+    preview.textContent = "";
+    try {
+      const form = modelFields(config);
+      form.append("image", file);
+      let data;
+      await streamModel(dialog.dataset.api, form, event => {
+        if (nonce !== epoch) return;
+        if (event.stage) {
+          el("status").textContent = event.stage + "…";
+          preview.textContent = "";
+        } else if (event.delta) {
+          preview.append(event.delta);
+          preview.scrollTop = preview.scrollHeight;
+        } else if (event.result) {
+          data = event.result;
+        }
+      }, {controller: activeAnalysis, idleMs: 610000});
+      if (nonce !== epoch) return;
+      if (!data) throw new Error("未收到完整的电路图解析结果，请重试。");
+      doc=data.netlist;
       pages=data.panels || [data.panel];
       equivalent=data.equivalent;el("plan-option").hidden=!equivalent;
       displayPage(0);
@@ -410,7 +435,14 @@
       }));
 
     }catch(e){if(nonce===epoch)el("status").textContent=e.message;}
-    finally{if(nonce===epoch)el("run").disabled=!file;}
+    finally {
+      if (nonce === epoch) {
+        activeAnalysis = null;
+        preview.classList.remove("vp-stream");
+        preview.textContent = "请选择图片或重新识图";
+        el("run").disabled = !file;
+      }
+    }
   }
   el("demo").onclick=async()=>{
     const nonce=++epoch;clear();el("file").value="";file=null;el("run").disabled=true;

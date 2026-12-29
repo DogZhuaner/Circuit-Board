@@ -15,7 +15,7 @@ from urllib.parse import urljoin
 
 import requests
 from itsdangerous import BadData, URLSafeSerializer
-from flask import Flask, jsonify, request, Response
+from flask import Flask, jsonify, request, Response, render_template_string
 from flask_cors import CORS
 from requests.adapters import HTTPAdapter, Retry
 
@@ -677,6 +677,20 @@ def stm_tool(port=None, baudrate=None, timeout=None):
     )
 
 
+def session_stm_tool():
+    # Snapshot the saved device settings once for the whole practice or exam.
+    settings = {}
+    try:
+        settings = json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        pass
+    return STM32Tool(
+        port=settings.get("stm_port") or os.getenv("STM_PORT") or "COM4",
+        baudrate=int(settings.get("stm_baud") or os.getenv("STM_BAUD") or 38400),
+        timeout=float(settings.get("stm_timeout") or os.getenv("STM_TIMEOUT") or 3),
+    )
+
+
 def stm_tool_from_payload(payload: Optional[Dict[str, Any]] = None):
     payload = payload or {}
     return stm_tool(
@@ -873,6 +887,40 @@ def maybe_score_stm32_result(connections: Any) -> Dict[str, Any]:
     }
 
 
+board_ready_at = None
+
+
+@app.post("/local/board/<action>")
+@serialized_lifecycle
+def board_test(action):
+    global board_ready_at
+    if request.remote_addr not in ("127.0.0.1", "::1") or request.headers.get("Origin") != request.host_url.rstrip("/") or request.host.split(":")[0] not in ("localhost", "127.0.0.1"):
+        return "", 403
+    if active_recording_id or is_detector_running():
+        return jsonify(success=False, message="练习或考试正在使用电路盘"), 409
+    if action == "query":
+        if board_ready_at:
+            time.sleep(max(0, board_ready_at - time.monotonic()))
+        return stm_query()
+    if action not in ("start", "stop"):
+        return "", 404
+    response = app.make_response(stm_start() if action == "start" else stm_stop())
+    if response.get_json()["success"]:
+        board_ready_at = time.monotonic() + 2 if action == "start" else None
+    return response
+
+
+@app.get("/")
+def gateway_home():
+    if request.remote_addr not in ("127.0.0.1", "::1"):
+        return "", 403
+    template = Path(__file__).parent / "script" / "gateway_home.html"
+    return render_template_string(
+        template.read_text(encoding="utf-8"),
+        port=STM_PORT, baud=STM_BAUD, running=is_detector_running(), testing=board_ready_at is not None,
+    ), 200, {"Cache-Control": "no-store"}
+
+
 @app.route("/health", methods=["GET"])
 def health():
     server_ok = False
@@ -1059,13 +1107,14 @@ def start_yolo():
     started_recording_id = None
     exit_armed = False
     try:
-        matrix_tool = stm_tool_from_payload(payload)
+        matrix_tool = session_stm_tool()
+        print(f"STM32 {request.path}: {matrix_tool.port}, {matrix_tool.baudrate} bps, timeout={matrix_tool.timeout}s")
         stm_started = matrix_tool.start_detection_mode()
         if not stm_started:
             return jsonify(
                 {
                     "success": False,
-                    "message": "STM32矩阵检测模式开启失败，未启动接线检测",
+                    "message": f"STM32矩阵检测模式开启失败（{matrix_tool.port}，{matrix_tool.baudrate} bps），未收到开启确认",
                     "session_id": session_id,
                     "running": False,
                 }
@@ -1076,18 +1125,21 @@ def start_yolo():
             session_states[session_id] = new_session_state(session_id, payload)
         active_session_id = session_id
 
-        initial_connections = matrix_tool.query_and_parse()
+        initial_connections = matrix_tool.read_initial_matrix()
         if matrix_tool.last_query_status != "ok":
             rollback: Dict[str, Any] = {}
             try:
-                rollback["stm32_stopped"] = bool(stm_tool_from_payload(payload).stop_detection_mode())
+                rollback["stm32_stopped"] = bool(matrix_tool.stop_detection_mode())
             except Exception as stop_exc:
                 rollback["stm32_stop_error"] = str(stop_exc)
             active_session_id = None
+            reason = {"no_data": "等待首字节超时", "bad_length": "矩阵帧长度不足"}.get(
+                matrix_tool.last_query_status, matrix_tool.last_query_status or "未知读取错误")
+            stop_status = "设备已关闭检测" if rollback.get("stm32_stopped") else "未收到关闭确认"
             return jsonify(
                 {
                     "success": False,
-                    "message": f"STM32矩阵初始读取失败：{matrix_tool.last_query_status or 'unknown'}",
+                    "message": f"STM32矩阵初始读取失败（{matrix_tool.port}，{matrix_tool.baudrate} bps）：{reason}，{stop_status}",
                     "session_id": session_id,
                     "running": False,
                     "stm32": {"detection_mode": "started", "query_status": matrix_tool.last_query_status},
@@ -1143,7 +1195,7 @@ def start_yolo():
         rollback: Dict[str, Any] = {}
         if stm_started:
             try:
-                rollback["stm32_stopped"] = bool(stm_tool_from_payload(payload).stop_detection_mode())
+                rollback["stm32_stopped"] = bool(matrix_tool.stop_detection_mode())
             except Exception as stop_exc:
                 rollback["stm32_stop_error"] = str(stop_exc)
         return jsonify(
@@ -1199,7 +1251,7 @@ def stop_detection(payload):
             detection_thread.join(timeout=5)
         if is_thread_alive(detection_thread):
             raise RuntimeError("检测启动线程尚未退出，请重试停止")
-        matrix_tool = stm_tool_from_payload(payload)
+        matrix_tool = detector.matrix_tool
         final_connections = matrix_tool.query_and_parse()
         final_capture_status = matrix_tool.last_query_status
         if final_capture_status == "ok":

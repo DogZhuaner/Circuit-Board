@@ -1,5 +1,6 @@
 import json
 from collections import Counter
+from collections.abc import Iterator
 from decimal import Decimal
 from pathlib import Path
 from statistics import median
@@ -51,7 +52,7 @@ def exam_score_summary(rows: list, rule_snapshot: str | None) -> dict:
     }
 
 
-def exam_comment(name: str, rows: list, summary: dict) -> str:
+def exam_comment(name: str, rows: list, summary: dict, *, stream: bool = False) -> str | Iterator[str]:
     if not TEACHER_MODEL['chat']:
         raise ModelError('请在服务端配置教师点评模型 TEACHER_MODEL_CHAT_NAME。', 503)
     data = {
@@ -68,7 +69,7 @@ def exam_comment(name: str, rows: list, summary: dict) -> str:
     peaks = [band['label'] for band in summary['bands'] if band['count'] == peak]
     data['人数最多的区间'] = peaks
     advice = model_completion(TEACHER_MODEL, TEACHER_MODEL['chat'], json.dumps(data, ensure_ascii=False),
-                              instructions=assessment_instructions(EXAM_SKILL)).strip()
+                              instructions=assessment_instructions(EXAM_SKILL), stream=stream)
     # The prose and the table use the same numbers even when a small model struggles with counting.
     scale = f"满分 {summary['full_score']} 分" if summary['full_score'] else "满分未知"
     overview = (f"本场有 {summary['count']} 人取得成绩，{summary['missing']} 人无成绩。"
@@ -84,4 +85,12 @@ def exam_comment(name: str, rows: list, summary: dict) -> str:
     else:
         examples = (f"例如，{low['编号']}得 {low['得分']:.12g} 分，位于{low['区间']}区间。"
                     f"{high['编号']}得 {high['得分']:.12g} 分，位于{high['区间']}区间。")
-    return f"本场表现\n{overview}\n\n成绩区间\n{peak_text}{examples}\n\n教学建议\n{advice}"
+    prefix = f"本场表现\n{overview}\n\n成绩区间\n{peak_text}{examples}\n\n教学建议\n"
+    if not stream:
+        return prefix + advice.strip()
+
+    def generate():
+        yield prefix
+        yield from advice
+
+    return generate()

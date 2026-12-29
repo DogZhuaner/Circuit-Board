@@ -24,6 +24,7 @@ from teacher_webui.app import app as teacher_app
 from student_webui.app import app as student_app
 from tools.config import (
     DB_SETTINGS_KEY,
+    FILE_CONFIG,
     database_host,
     save_database_host,
     EXAM_SCORE_KEY,
@@ -123,6 +124,29 @@ def perform_login(username, password, identity):
 
     connector = MySQLConnector()
     try:
+        # Older databases use only numeric student and teacher numbers.
+        numeric = username.isascii() and username.isdecimal()
+        if connector.query("SHOW COLUMNS FROM users LIKE 'login_name'"):
+            condition = "login_name IS NULL AND user_no = %s" if numeric else "login_name = %s"
+            matches = connector.query(
+                f"SELECT user_no FROM users WHERE role = %s AND {condition} LIMIT 1",
+                (identity, username),
+            )
+            if not matches:
+                return 404, {"success": False, "message": "账号不存在"}
+            username = matches[0][0]
+        else:
+            # Optional login alias for a local database with numeric IDs only.
+            if connector.config["host"] in ("127.0.0.1", "::1", "localhost"):
+                alias, _, number = FILE_CONFIG.get(f"LOCAL_{identity.upper()}_LOGIN", "").partition(":")
+                if alias and number.isascii() and number.isdecimal():
+                    if username == alias:
+                        username = number
+                    elif numeric and username.lstrip("0") == number.lstrip("0"):
+                        return 404, {"success": False, "message": "账号不存在"}
+            if not username.isascii() or not username.isdecimal():
+                return 404, {"success": False, "message": "账号不存在"}
+
         if identity == "student":
             sql = "SELECT sno, student_password, name FROM student WHERE sno = %s LIMIT 1"
         else:

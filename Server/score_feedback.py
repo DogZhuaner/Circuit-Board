@@ -2,12 +2,13 @@ import hashlib
 import json
 import re
 from collections import Counter
-from contextlib import closing
+from contextlib import ExitStack, closing
 from pathlib import Path
 
 from flask import Blueprint, current_app, jsonify, request, session
 
 from db import MySQLConnector
+from tools.model_stream import stream_response, wants_stream
 from recording_archive import archive_path
 from student_webui.model_service import ModelError, completion
 
@@ -92,17 +93,27 @@ def generate_comment():
         return jsonify(message="登录已过期，请重新登录。"), 401
     if not request.is_json:
         return jsonify(message="请求格式有误，请刷新页面重试。"), 415
+    # Consume the POST body before streaming so Werkzeug can close the response and release the lock.
+    request.get_data(cache=False)
     student_no = student["id"]
     # A connection-scoped lock also covers concurrent requests from other tabs/workers.
     lock = "score:" + hashlib.sha256(str(student_no).encode()).hexdigest()[:48]
     try:
-        with closing(MySQLConnector()) as db:
+        with ExitStack() as resources:
+            db = resources.enter_context(closing(MySQLConnector()))
             if db.query("SELECT GET_LOCK(%s,0)", (lock,))[0][0] != 1:
                 return jsonify(message="另一页面正在生成点评，请稍后重试。"), 409
             exams = recent_results(score_rows(db, student_no))
             if not exams:
                 return jsonify(message="暂无可用于点评的考试成绩。"), 422
-            answer = completion("chat", commentary_data(exams), instructions=assessment_instructions()).strip()
+            stream = wants_stream()
+            answer = completion("chat", commentary_data(exams), instructions=assessment_instructions(), stream=stream)
+            if stream:
+                response = stream_response(answer, count=len(exams))
+                # Keep the connection-scoped lock through generation, including early disconnects.
+                response.call_on_close(resources.pop_all().close)
+                return response
+            answer = answer.strip()
         return jsonify(comment=answer, count=len(exams)), 200, {"Cache-Control": "no-store"}
     except ModelError as exc:
         return jsonify(message=str(exc)), exc.status

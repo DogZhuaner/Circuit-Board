@@ -10,7 +10,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2]))
 
-from teacher_webui.vision_panel import read_schematic, image_content, BAILIAN_BASE, DEFAULT_VISION_MODEL, vision_client
+from teacher_webui.vision_panel import schematic_events, image_content, BAILIAN_BASE, DEFAULT_VISION_MODEL, vision_client
 
 
 def main():
@@ -25,9 +25,14 @@ def main():
         if path:
             with path.open("rb") as stream:
                 return image_content(stream)
-    result = read_schematic(client, os.getenv("CIRCUIT_VLM_MODEL", DEFAULT_VISION_MODEL),
-                            load(args.image), load(args.installation))
-    print(json.dumps(result, ensure_ascii=False))
+    model = os.getenv("CIRCUIT_VLM_MODEL", DEFAULT_VISION_MODEL)
+    for event in schematic_events(client, model, load(args.image), load(args.installation)):
+        if "stage" in event:
+            print("\n" + event["stage"], file=sys.stderr, flush=True)
+        elif "delta" in event:
+            print(event["delta"], end="", file=sys.stderr, flush=True)
+        else:
+            print(json.dumps(event["result"], ensure_ascii=False))
 
 
 if __name__ == "__main__":

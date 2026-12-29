@@ -39,13 +39,26 @@ app = Flask(__name__)
 app.register_blueprint(bp)
 p = Path('teacher_webui/static/vision/example.png')
 with p.open('rb') as f:
-    r = app.test_client().post('/api/vision-panel/analyze', data={'image': (f, p.name)})
+    r = app.test_client().post('/api/vision-panel/analyze', data={'image': (f, p.name)},
+                               headers={'Accept':'application/x-ndjson'}, buffered=False)
 if r.status_code != 200:
     raise SystemExit(r.get_json().get('error', str(r.status_code)))
+result = None
+for line in r.response:
+    event = json.loads(line)
+    if 'error' in event:
+        raise SystemExit(event['error'])
+    if 'delta' in event:
+        print(event['delta'], end='', flush=True)
+    if 'result' in event:
+        result = event['result']
+print()
+if result is None:
+    raise SystemExit('Missing analysis result')
 def edges(rows):
     return {tuple(sorted((w['from'], w['to']))) for w in rows}
 expected = edges(json.loads(p.with_suffix('.json').read_text(encoding='utf8'))['wires'])
-for i, panel in enumerate(r.get_json()['panels'], 1):
+for i, panel in enumerate(result['panels'], 1):
     actual = edges(panel['wires'])
     print('Solution', i, 'expected', len(expected), 'returned', len(actual), 'matched', len(actual & expected))
     print('Missing:', sorted(expected - actual))
